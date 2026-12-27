@@ -71,6 +71,7 @@ def _build_worker(
     queue: IngestQueue,
     handlers: dict[str, Handler],
     reindex=None,
+    on_path_moved=None,
 ) -> IngestionWorker:
     return IngestionWorker(
         queue=queue,
@@ -83,7 +84,19 @@ def _build_worker(
         inbox_dir=settings.INBOX_DIR,
         allow_kind=settings.allows_kind,
         reindex=reindex,
+        on_path_moved=on_path_moved,
     )
+
+
+def _path_mover(context):
+    """Return a callback that rewrites indexed source paths after a move."""
+    if context is None or context.repository is None:
+        return None
+
+    def on_path_moved(old: Path, new: Path) -> None:
+        context.repository.update_source_path(str(old), str(new))
+
+    return on_path_moved
 
 
 def cmd_add(settings: Settings, args: argparse.Namespace) -> int:
@@ -142,7 +155,13 @@ def cmd_worker(settings: Settings, args: argparse.Namespace) -> int:
     state, queue = _build(settings)
     context = _build_context(settings)
     reindex = context.repository.reindex if context is not None else None
-    worker = _build_worker(settings, queue, _load_handlers(context), reindex=reindex)
+    worker = _build_worker(
+        settings,
+        queue,
+        _load_handlers(context),
+        reindex=reindex,
+        on_path_moved=_path_mover(context),
+    )
     worker.start()
     print(f"worker(s) running: {settings.WORKER_COUNT} (Ctrl-C to stop)")
     try:
@@ -162,7 +181,13 @@ def cmd_run(settings: Settings, args: argparse.Namespace) -> int:
         print(f"reset {reset} stale processing record(s)")
     context = _build_context(settings)
     reindex = context.repository.reindex if context is not None else None
-    worker = _build_worker(settings, queue, _load_handlers(context), reindex=reindex)
+    worker = _build_worker(
+        settings,
+        queue,
+        _load_handlers(context),
+        reindex=reindex,
+        on_path_moved=_path_mover(context),
+    )
     worker.start()
 
     watcher = None

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -437,6 +438,29 @@ class PostgresProvider(DocumentRepository):
         return self._delete(
             "WHERE parent_directory LIKE %s OR source_path LIKE %s", (like, like)
         )
+
+    def update_source_path(self, old_path: str, new_path: str) -> int:
+        if old_path == new_path:
+            return 0
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"UPDATE {self.table} SET source_path=%s, parent_directory=%s, "
+                    "filename=%s WHERE source_path=%s",
+                    (
+                        new_path,
+                        str(Path(new_path).parent),
+                        Path(new_path).name,
+                        old_path,
+                    ),
+                )
+                updated = cur.rowcount
+            conn.commit()
+        finally:
+            conn.close()
+        self._vocab_cache = None
+        return updated
 
     def clear(self) -> int:
         """Drop and recreate the table (full reset, also fixes dimension changes)."""

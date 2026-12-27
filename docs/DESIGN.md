@@ -52,7 +52,7 @@ A **dual-engine, hybrid, multimodal RAG framework** with one toggle:
 Retrieval is **summary-aware hybrid**:
 
 ```
-final ranking = RRF( vector(chunks+summaries), corpus-wide lexical, summary-only vector )
+final ranking = weighted RRF( chunk-vector, summary-vector, chunk-lexical )
                          │
                   optional cross-encoder rerank (top-N)
 ```
@@ -540,6 +540,7 @@ query = "the story about a man who owns a mansion"
 qv = embedder.embed_query(query)
 results, file_groups = hybrid_search(repo, query, qv, top_k=5,
                                      rrf_k=settings.HYBRID_RRF_K,
+                                     summary_weight=settings.HYBRID_SUMMARY_WEIGHT,
                                      rerank=settings.active_reranker != "NONE")
 for r in results:
     print(round(r.score, 3), r.record.source_path, r.record.timestamp_start)

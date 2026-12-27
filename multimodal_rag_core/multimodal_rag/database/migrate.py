@@ -54,6 +54,46 @@ def _prepare_batch(records: list[VectorRecord], target: DBEngine) -> list[Vector
     return prepared
 
 
+def _source_vector_dim(source, sample_limit: int = 500) -> int | None:
+    """Return the first real vector width in the source (None if none sampled)."""
+    seen = 0
+    for batch in source.iter_records(200):
+        for record in batch:
+            if record.vector and len(record.vector) > 0:
+                return len(record.vector)
+            seen += 1
+            if seen >= sample_limit:
+                return None
+    return None
+
+
+def _target_vector_dim(target, engine: DBEngine) -> int | None:
+    if engine is DBEngine.POSTGRES:
+        value = getattr(target, "dim", None)
+    else:
+        value = getattr(target, "_storage_dim", None) or getattr(target, "dim", None)
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def preflight_dimension(source, target, target_engine: DBEngine) -> str | None:
+    """Return an error message when source/target vector widths differ."""
+    source_dim = _source_vector_dim(source)
+    if source_dim is None:
+        return None
+    target_dim = _target_vector_dim(target, target_engine)
+    if target_dim is not None and source_dim != target_dim:
+        return (
+            f"vector dimension mismatch: source stores {source_dim}-d vectors but "
+            f"the {target_engine.value} target expects {target_dim}-d. Change "
+            "EMBEDDING_MODEL/EMBEDDING_DIMENSION for the target (and reset/recreate "
+            "its index) before copying; the target was not modified."
+        )
+    return None
+
+
 def copy_records(source, target, target_engine: DBEngine, batch_size: int = 500) -> int:
     """Copy every source record into target; returns the number inserted."""
     copied = 0
@@ -166,6 +206,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="clear the target first (required when it already has records)",
     )
     parser.add_argument(
+        "--yes",
+        action="store_true",
+        help="confirm destructive --replace of a non-empty target",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="show source/target counts and exit without copying",
@@ -236,14 +281,36 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 2
+        if args.replace and target_count and not args.yes:
+            print(
+                f"refusing to erase {target_count} target record(s) without --yes.",
+                file=sys.stderr,
+            )
+            return 2
+        dimension_error = preflight_dimension(source, target, target_engine)
+        if dimension_error:
+            print(dimension_error, file=sys.stderr)
+            return 2
         if args.dry_run:
             print("dry run: no records copied.")
             return 0
-        if args.replace:
+        if args.replace and target_count:
             removed = target.clear()
             print(f"cleared {removed} target record(s)")
 
-        copied = copy_records(source, target, target_engine, args.batch_size)
+        try:
+            copied = copy_records(source, target, target_engine, args.batch_size)
+        except Exception as exc:  # noqa: BLE001
+            print(
+                f"copy failed after clearing the target: {type(exc).__name__}: {exc}",
+                file=sys.stderr,
+            )
+            print(
+                "The source store is untouched. Re-run this command after fixing "
+                "the error; no source files need re-ingestion.",
+                file=sys.stderr,
+            )
+            return 1
         target.reindex()
         final_count = int(target.get_stats().get("total_records", 0))
         print(f"copied {copied} record(s); target now has {final_count}")

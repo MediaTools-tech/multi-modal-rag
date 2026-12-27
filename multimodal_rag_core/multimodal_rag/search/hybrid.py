@@ -43,34 +43,47 @@ def rrf_fuse(
 
 
 def _build_file_groups(
-    summary_results: list[SearchResult],
-    chunk_results: list[SearchResult],
+    results: list[SearchResult],
     max_groups: int = 10,
 ) -> list[FileSearchGroup]:
-    chunks_by_path: dict[str, list[SearchResult]] = defaultdict(list)
-    for chunk in chunk_results:
-        chunks_by_path[chunk.record.source_path].append(chunk)
+    """Group the *final* ranked pool by file so scores match what users see."""
+    by_path: dict[str, list[SearchResult]] = defaultdict(list)
+    for result in results:
+        if result.record.source_path:
+            by_path[result.record.source_path].append(result)
 
+    ordered = sorted(
+        by_path.items(),
+        key=lambda item: max(hit.score for hit in item[1]),
+        reverse=True,
+    )
     groups: list[FileSearchGroup] = []
-    seen: set[str] = set()
-    for summary in summary_results:
-        path = summary.record.source_path
-        if path in seen:
-            continue
-        seen.add(path)
-        record = summary.record
+    for path, hits in ordered[:max_groups]:
+        chunks = [
+            hit
+            for hit in hits
+            if hit.record.record_type == RecordType.CHUNK.value
+        ][:3]
+        summary_hit = next(
+            (
+                hit
+                for hit in hits
+                if hit.record.record_type == RecordType.SUMMARY.value
+            ),
+            None,
+        )
+        representative = summary_hit or hits[0]
+        record = representative.record
         groups.append(
             FileSearchGroup(
-                source_path=record.source_path,
+                source_path=path,
                 filename=record.filename,
                 file_type=record.file_type,
                 summary=record.summary or record.content,
-                best_score=summary.score,
-                chunk_results=chunks_by_path.get(path, [])[:3],
+                best_score=max(hit.score for hit in hits),
+                chunk_results=chunks,
             )
         )
-        if len(groups) >= max_groups:
-            break
     return groups
 
 
@@ -85,8 +98,10 @@ def hybrid_search(
     rerank_top_n: int = 15,
     include_summaries: bool = True,
     folder_prefix: str | None = None,
+    summary_weight: float = 1.0,
 ) -> tuple[list[SearchResult], list[FileSearchGroup]]:
-    """Fuse vector, corpus-wide lexical and summary rankings with RRF."""
+    """Fuse chunk-vector, summary-vector and lexical rankings with RRF."""
+    top_k = max(1, top_k)
     chunk_results = repo.search(
         query_vector,
         top_k=max(top_k * 5, 25),
@@ -103,18 +118,25 @@ def hybrid_search(
             folder_prefix=folder_prefix,
         )
 
+    # Keep the lexical leg chunk-only when summaries have their own vector leg:
+    # letting summary rows into this list gives them a second (or third) RRF
+    # vote and systematically crowds passages out of the top-k.
     lexical_results = repo.search_lexical(
         query_text,
         top_k=max(top_k * 10, 100),
+        record_types=[RecordType.CHUNK.value] if include_summaries else None,
         folder_prefix=folder_prefix,
     )
 
-    vector_ranked = sorted(
-        chunk_results + summary_results, key=lambda r: r.score, reverse=True
-    )
+    chunk_ranked = sorted(chunk_results, key=lambda r: r.score, reverse=True)
     summary_ranked = sorted(summary_results, key=lambda r: r.score, reverse=True)
+    lexical_ranked = sorted(lexical_results, key=lambda r: r.score, reverse=True)
 
-    fused = rrf_fuse([vector_ranked, lexical_results, summary_ranked], k=rrf_k)
+    fused = rrf_fuse(
+        [chunk_ranked, summary_ranked, lexical_ranked],
+        k=rrf_k,
+        weights=[1.0, summary_weight, 1.0],
+    )
     logger.info(
         "hybrid fused top scores: %s",
         [f"{r.score:.4f}" for r in fused[:5]],
@@ -138,5 +160,5 @@ def hybrid_search(
     for rank, result in enumerate(pool):
         result.rank = rank + 1
 
-    file_groups = _build_file_groups(summary_results, chunk_results)
+    file_groups = _build_file_groups(pool)
     return pool, file_groups

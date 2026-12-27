@@ -132,6 +132,8 @@ so `run`/`worker` will report exactly which backend/extra is missing.
 ```bash
 # from the repository root
 cp multimodal_rag_core/.env.example .env         # compose reads keys from here
+# REQUIRED for the bundled Postgres: set a strong value (there is no default)
+# POSTGRES_PASSWORD=...   # also set PGADMIN_PASSWORD if you use --profile admin
 MRAG_EXTRAS=parsing docker compose build app      # default image (static ffmpeg)
 MRAG_EXTRAS=all     docker compose build app      # full ML image (large)
 
@@ -168,6 +170,7 @@ in `VLM_API_KEY` + `LLM_API_KEY` for captions and cited answers. Key settings:
 | `SEARCH_MODE` | `auto` / `chunk` / `summary` / `hybrid` / `keyword` |
 | `SEARCH_TOP_K` | retrieved passages before reranking/answer generation |
 | `ANSWER_TOP_K` | `3` (default) passages sent to the answer LLM; `0` = all retrieved |
+| `ANSWER_MAX_CONTEXT_CHARS` | `24000` (default) hard budget for the fenced answer context |
 | `KEYWORD_EXPANSION` | unset → `CORPUS` in keyword-only/no-embedding mode; `OFF` / `CORPUS` / `SYNONYMS` / `CORPUS+SYNONYMS` |
 | `TYPO_CORRECTION` | `LOCAL` (default, free SymSpell + unique-prefix completion against indexed words), `LLM` (one text-LLM query rewrite per search), or `OFF` |
 | `GUI_THEME` | desktop colors: `Midnight` / `Graphite` / `Ocean` / `Daylight`; applies live |
@@ -211,7 +214,8 @@ mrag-db-copy --from LANCEDB --to POSTGRES --replace
 ```
 
 `mrag-db-copy` preserves stored vectors, chunks, summaries, metadata and timestamps. The target
-must use the same embedding dimension; add `--replace` when the target already contains records.
+must use the same embedding dimension (checked before anything is cleared); add `--replace` when
+the target already contains records, plus `--yes` to confirm erasing a non-empty target.
 It also copies the engine-specific `state.db` queue/status rows when applicable (`--no-state`
 skips that). Stop the GUI/ingestion worker before copying, then switch `ACTIVE_DB_ENGINE`.
 
@@ -318,6 +322,21 @@ Practical notes:
   selecting sentences instead of repeating boundary text. Changing chunk settings
   (or upgrading from an older chunker) requires re-indexing. Very large tables
   still split across chunks.
+
+## Tests
+
+The core suite uses stdlib `unittest` and needs no database, model or GUI
+runtime. From `multimodal_rag_core/`:
+
+```bash
+python -m unittest discover -s tests -v
+uvx ruff check tests
+```
+
+It covers RRF/context/chunking helpers, storage predicates, queue contention,
+worker file moves and path-rewrite failures, db-copy safety checks, and startup
+directory handling. Real Postgres/LanceDB, model and GUI integration tests are
+still not part of the default suite.
 
 ## Platform support
 

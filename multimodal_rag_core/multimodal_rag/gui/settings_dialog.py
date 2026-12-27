@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import os
+import tempfile
 from enum import Enum
 from pathlib import Path
 
@@ -64,6 +66,8 @@ SECTIONS: list[tuple[str, list[str]]] = [
             "SEARCH_MODE",
             "SEARCH_TOP_K",
             "ANSWER_TOP_K",
+            "ANSWER_MAX_CONTEXT_CHARS",
+            "HYBRID_SUMMARY_WEIGHT",
             "KEYWORD_EXPANSION",
             "KEYWORD_EXPANSION_TERMS",
             "TYPO_CORRECTION",
@@ -516,6 +520,33 @@ class SettingsDialog(QDialog):
             out[key] = widget.currentText() if isinstance(widget, QComboBox) else widget.text()
         return out
 
+    @staticmethod
+    def _write_env(env_path: Path, text: str) -> None:
+        """Atomically replace .env and keep live keys private (0600)."""
+        env_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(env_path.parent, 0o700)
+        except OSError:
+            pass
+        fd, temp_name = tempfile.mkstemp(prefix=".env.", dir=env_path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(text)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(temp_name, 0o600)
+            os.replace(temp_name, env_path)
+        except BaseException:
+            try:
+                os.unlink(temp_name)
+            except OSError:
+                pass
+            raise
+        try:
+            os.chmod(env_path, 0o600)
+        except OSError:
+            pass
+
     def _save(self) -> None:
         env_path = Path(self.settings.app_root) / ".env"
         existing = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
@@ -534,5 +565,5 @@ class SettingsDialog(QDialog):
         for key, value in updates.items():
             if key not in seen:
                 lines.append(f"{key}={value}")
-        env_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self._write_env(env_path, "\n".join(lines) + "\n")
         self.accept()

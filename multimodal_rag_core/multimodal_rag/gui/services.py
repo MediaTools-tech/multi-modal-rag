@@ -96,6 +96,7 @@ class BackendService:
             inbox_dir=self.settings.INBOX_DIR,
             allow_kind=self.settings.allows_kind,
             reindex=self.context.repository.reindex if self.context is not None else None,
+            on_path_moved=self._on_path_moved,
         )
         # Auto-watch the inbox (same mechanism the CLI `run` uses) so files
         # dropped into INBOX_DIR are picked up without pressing Scan Inbox.
@@ -210,6 +211,15 @@ class BackendService:
                 repository.reindex()
             except Exception as exc:  # noqa: BLE001
                 logger.warning("vector delete failed for %s: %s", path, exc)
+
+    def _on_path_moved(self, old, new) -> None:
+        """Keep vectors aligned with inbox -> processing/processed moves."""
+        if self.context is None or self.context.repository is None:
+            return
+        try:
+            self.context.repository.update_source_path(str(old), str(new))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("source_path rewrite failed for %s -> %s: %s", old, new, exc)
 
     @property
     def repository(self):

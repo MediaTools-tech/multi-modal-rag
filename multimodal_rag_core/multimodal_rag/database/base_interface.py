@@ -89,6 +89,17 @@ class DocumentRepository(ABC):
         ...
 
     @abstractmethod
+    def update_source_path(self, old_path: str, new_path: str) -> int:
+        """Rewrite ``source_path`` (and ``parent_directory``) after a file move.
+
+        Managed inbox files are staged through ``processing/`` and moved to
+        ``processed/``/``failed/`` after indexing, so vectors must follow the
+        file or later deletes/backfills/search scoping will not find them.
+        Returns the number of records updated.
+        """
+        ...
+
+    @abstractmethod
     def clear(self) -> int:
         """Delete ALL records (full reset). Returns the deleted count."""
         ...

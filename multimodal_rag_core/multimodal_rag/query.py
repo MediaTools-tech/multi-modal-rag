@@ -63,6 +63,7 @@ def _run_search(
         rerank=rerank,
         rerank_top_n=settings.RERANKER_TOP_N,
         folder_prefix=folder,
+        summary_weight=settings.HYBRID_SUMMARY_WEIGHT,
     )
 
 

@@ -437,6 +437,11 @@ class Settings(BaseSettings):
     # How many retrieved passages are sent to the text LLM for the optional
     # cited answer. 0 = all retrieved results. Retrieval top-k stays independent.
     ANSWER_TOP_K: int = 3
+    # Hard character budget for the assembled answer context. Chunks are
+    # truncated and the lowest-ranked sources are dropped to fit, so an
+    # oversized passage can never push the question/instructions out of the
+    # model window.
+    ANSWER_MAX_CONTEXT_CHARS: int = 24000
     SEARCH_MODE: SearchMode = SearchMode.HYBRID
     # LOCAL = edit-distance correction against indexed vocabulary (default, free).
     # LLM = one text-LLM query rewrite per search; OFF disables correction.
@@ -450,6 +455,10 @@ class Settings(BaseSettings):
     KEYWORD_EXPANSION: KeywordExpansion = KeywordExpansion.OFF
     KEYWORD_EXPANSION_TERMS: int = 3
     HYBRID_RRF_K: int = 60
+    # Relative RRF weight of the document-summary vector leg. Chunks and
+    # lexical hits use 1.0, so summaries no longer receive three votes for the
+    # same record; lower this (e.g. 0.5) to favour passage-level matches.
+    HYBRID_SUMMARY_WEIGHT: float = 1.0
     ENABLE_DOCUMENT_SUMMARIES: bool = True
     SUMMARY_PROVIDER: SummaryProvider = SummaryProvider.LOCAL
     SUMMARY_ALGORITHM: SummaryAlgorithm = SummaryAlgorithm.SEMANTIC_LEXRANK
@@ -471,7 +480,7 @@ class Settings(BaseSettings):
     POSTGRES_HOST: str = "localhost"
     POSTGRES_PORT: int = 5432
     POSTGRES_USER: str = "postgres"
-    POSTGRES_PASSWORD: str = "password"
+    POSTGRES_PASSWORD: str = ""
     POSTGRES_DB: str = "rag_db"
     # Optional full-DSN override (managed DBs, sockets, extra query params).
     # Blank (default) = built from the components above.
@@ -698,6 +707,20 @@ class Settings(BaseSettings):
             raise ValueError("ANSWER_TOP_K must be non-negative (0 = all results).")
         return value
 
+    @field_validator("ANSWER_MAX_CONTEXT_CHARS")
+    @classmethod
+    def _valid_answer_context_chars(cls, value: int) -> int:
+        if int(value) < 1000:
+            raise ValueError("ANSWER_MAX_CONTEXT_CHARS must be at least 1000.")
+        return value
+
+    @field_validator("HYBRID_SUMMARY_WEIGHT")
+    @classmethod
+    def _valid_summary_weight(cls, value: float) -> float:
+        if not 0.0 <= float(value) <= 10.0:
+            raise ValueError("HYBRID_SUMMARY_WEIGHT must be between 0 and 10.")
+        return value
+
     @field_validator("SUMMARY_TARGET_WORDS")
     @classmethod
     def _valid_summary_target_words(cls, value: int) -> int:
@@ -768,6 +791,28 @@ class Settings(BaseSettings):
                 self.ACTIVE_DB_ENGINE.value,
                 self.SYSTEM_MODE.value,
                 default_engine.value,
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _require_postgres_credentials(self) -> Settings:
+        """Refuse the historic postgres:password default when Postgres is active.
+
+        LanceDB users are unaffected. A full POSTGRES_URL (managed DB, socket,
+        or otherwise) carries its own credentials, so only component-built DSNs
+        need the local password.
+        """
+        if self.ACTIVE_DB_ENGINE is not DBEngine.POSTGRES:
+            return self
+        if self.POSTGRES_URL.strip():
+            return self
+        password = self.POSTGRES_PASSWORD.strip()
+        if not password or password == "password":
+            raise ValueError(
+                "ACTIVE_DB_ENGINE=POSTGRES requires a non-default "
+                "POSTGRES_PASSWORD (or a full POSTGRES_URL). Set a strong "
+                "password in .env; the bundled compose file no longer accepts "
+                "'password'."
             )
         return self
 
@@ -1125,6 +1170,8 @@ class Settings(BaseSettings):
         }
 
     def ensure_data_dirs(self) -> None:
+        import os
+
         for directory in (
             self.DATA_DIR,
             self.INBOX_DIR,
@@ -1134,7 +1181,14 @@ class Settings(BaseSettings):
             self.VLM_CACHE_DIR,
             self.LANCEDB_DIR,
         ):
-            Path(directory).mkdir(parents=True, exist_ok=True)
+            path = Path(directory)
+            path.mkdir(parents=True, exist_ok=True)
+            # Indexed documents and caches are private by default. chmod is a
+            # no-op/unsupported on some Windows mounts, so never fail startup.
+            try:
+                os.chmod(path, 0o700)
+            except OSError:
+                pass
 
 
 @lru_cache(maxsize=1)

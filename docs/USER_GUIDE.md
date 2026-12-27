@@ -290,8 +290,10 @@ The most important settings:
 | `SEARCH_MODE` | `hybrid` | `auto` / `chunk` / `summary` / `hybrid` / `keyword` |
 | `SEARCH_TOP_K` | `10` (`.env.example` uses `5`) | passages retrieved before reranking/answer generation |
 | `ANSWER_TOP_K` | `3` | passages sent to the answer LLM; `0` = all retrieved |
+| `ANSWER_MAX_CONTEXT_CHARS` | `24000` | hard character budget for the fenced answer context; lowest-ranked sources are dropped/truncated to fit |
 | `KEYWORD_EXPANSION` | unset → `CORPUS` in keyword-only/no-embedding mode | expansion: `OFF` / `CORPUS` / `SYNONYMS` / `CORPUS+SYNONYMS` |
 | `KEYWORD_EXPANSION_TERMS` | `3` | maximum expansion terms added per keyword query |
+| `HYBRID_RRF_K` / `HYBRID_SUMMARY_WEIGHT` | `60` / `1.0` | RRF rank constant and relative weight of the document-summary vector leg (lower favours passages) |
 | `TYPO_CORRECTION` | `LOCAL` | `LOCAL` / `LLM` / `OFF` (local is free, includes unique-prefix completion; LLM rewrites once per search and falls back to local) |
 | `SUMMARY_PROVIDER` | `LOCAL` | `LOCAL` / `LLM` / `AUTO` |
 | `SUMMARY_SEMANTIC_UNIT` | `CHUNK` | `CHUNK` (no extra embeddings) / `SENTENCE` |
@@ -300,7 +302,7 @@ The most important settings:
 | `DOC_CHUNK_TOKENS` / `DOC_CHUNK_OVERLAP_TOKENS` | `0` / `0` | token target; `0` = 450 tokens in both modes (capped by 90% of the window only with embeddings); also sets the word-overlap ratio |
 | `GUI_THEME` | `Graphite` | desktop GUI colors: `Midnight` / `Graphite` / `Ocean` / `Daylight` (applies immediately) |
 | `RERANKER_PROVIDER` | `LOCAL` | set `NONE` to disable reranking |
-| `POSTGRES_HOST/PORT/USER/PASSWORD/DB` | `localhost/5432/postgres/password/rag_db` | Postgres connection (DB auto-created; full `POSTGRES_URL` overrides) |
+| `POSTGRES_HOST/PORT/USER/PASSWORD/DB` | `localhost/5432/postgres/(required)/rag_db` | Postgres connection (DB auto-created; full `POSTGRES_URL` overrides). `POSTGRES_PASSWORD` has no default and must be non-empty/non-`password` when the engine is POSTGRES |
 | `LANCEDB_DIR` | `<app_root>/data/lancedb_lakehouse` | LanceDB store |
 
 Relative paths are resolved against `MRAG_HOME`/app root, **not** your shell's cwd.
@@ -537,7 +539,8 @@ mrag-db-copy --from LANCEDB --to POSTGRES --replace
 mrag-db-copy --dry-run                        # show source/target counts only
 ```
 Stop the GUI and ingestion worker before copying. The target must use the same embedding
-model/dimension. `--replace` is required if the target already has records. The command also
+model/dimension. `--replace` is required if the target already has records, and a non-empty
+target also needs `--yes` (the vector dimension is validated before anything is cleared). The command also
 copies engine-specific `state.db` queue/status rows when applicable (`--no-state` skips that).
 In the GUI, switching `ACTIVE_DB_ENGINE` performs the copy live when `state.db` is shared; CLI
 users run `mrag-db-copy` first. After copying, set `ACTIVE_DB_ENGINE` to the target in

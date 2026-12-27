@@ -981,17 +981,38 @@ class MainWindow(QMainWindow):
         )
 
     def closeEvent(self, event) -> None:  # noqa: N802
-        if self._backfill_worker is not None and self._backfill_worker.isRunning():
-            QMessageBox.information(
+        # Every QThread still running here would be destroyed with the process
+        # (Qt aborts with "QThread: Destroyed while thread is still running").
+        # Ask all of them to stop, give them a bounded grace period, and refuse
+        # to close if one is genuinely stuck rather than crashing.
+        workers = [
+            self._backfill_worker,
+            self._init_worker,
+            self._warmup_worker,
+            self._search_worker,
+            getattr(self, "_ffmpeg_worker", None),
+        ]
+        active = [worker for worker in workers if worker is not None and worker.isRunning()]
+        for worker in active:
+            worker.requestInterruption()
+            worker.quit()
+        for worker in active:
+            worker.wait(3000)
+        still_running = [worker for worker in active if worker.isRunning()]
+        if still_running:
+            names = ", ".join(type(worker).__name__ for worker in still_running)
+            QMessageBox.warning(
                 self,
-                "Backfill in progress",
-                "Embedding backfill is still running. Wait for it to finish before "
-                "closing the application.",
+                "Still working",
+                f"{names} is still running. Wait for it to finish before closing.",
             )
             event.ignore()
             return
         try:
             self._env_timer.stop()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
             self.service.stop_worker()
         except Exception:  # noqa: BLE001
             pass

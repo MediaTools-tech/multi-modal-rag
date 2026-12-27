@@ -27,6 +27,25 @@ def _sql_escape(value: str) -> str:
     return value.replace("'", "''")
 
 
+#: Explicit LIKE escape character. A non-backslash escape avoids differences in
+#: how DataFusion parses backslashes inside SQL string literals.
+_LIKE_ESCAPE = "!"
+
+
+def _like_escape(value: str) -> str:
+    """Escape LIKE metacharacters so folder/prefix filters match literally.
+
+    ``_`` is extremely common in directory names and would otherwise match any
+    single character (e.g. ``reports_2024`` vs ``reports-2024``); ``%`` would
+    widen the match arbitrarily. Callers must append ``ESCAPE '!'``.
+    """
+    return (
+        value.replace(_LIKE_ESCAPE, _LIKE_ESCAPE * 2)
+        .replace("%", f"{_LIKE_ESCAPE}%")
+        .replace("_", f"{_LIKE_ESCAPE}_")
+    )
+
+
 def _path_tokens(value: Any) -> set[str]:
     """Split a path/filename on separators, dots, underscores, and hyphens."""
     if value is None or (isinstance(value, float) and value != value):
@@ -55,7 +74,9 @@ def _path_scope_filter(
         return None
     clauses = []
     if folder_prefix:
-        clauses.append(f"source_path LIKE '{_sql_escape(folder_prefix)}%'")
+        clauses.append(
+            f"source_path LIKE '{_like_escape(folder_prefix)}%' ESCAPE '{_LIKE_ESCAPE}'"
+        )
     if record_types is not None:
         values = ", ".join(f"'{_sql_escape(str(value))}'" for value in record_types)
         clauses.append(f"record_type IN ({values})")
@@ -71,8 +92,8 @@ def _path_filter(
     if not terms or record_types == []:
         return None
     clauses = [
-        f"(lower(source_path) LIKE '%{_sql_escape(term)}%' "
-        f"OR lower(filename) LIKE '%{_sql_escape(term)}%')"
+        f"(lower(source_path) LIKE '%{_like_escape(term)}%' ESCAPE '{_LIKE_ESCAPE}' "
+        f"OR lower(filename) LIKE '%{_like_escape(term)}%' ESCAPE '{_LIKE_ESCAPE}')"
         for term in terms
     ]
     where = f"({' OR '.join(clauses)})"
@@ -381,7 +402,10 @@ class LanceDBProvider(DocumentRepository):
     ) -> list[SearchResult]:
         conditions = ["has_vector = true"]
         if folder_prefix:
-            conditions.append(f"source_path LIKE '{_sql_escape(folder_prefix)}%'")
+            conditions.append(
+                f"source_path LIKE '{_like_escape(folder_prefix)}%' "
+                f"ESCAPE '{_LIKE_ESCAPE}'"
+            )
         where = " AND ".join(conditions)
         fetch_limit = top_k * 5 if record_types else top_k
 
@@ -528,7 +552,10 @@ class LanceDBProvider(DocumentRepository):
     ) -> list[SearchResult]:
         where = None
         if folder_prefix:
-            where = f"source_path LIKE '{_sql_escape(folder_prefix)}%'"
+            where = (
+                f"source_path LIKE '{_like_escape(folder_prefix)}%' "
+                f"ESCAPE '{_LIKE_ESCAPE}'"
+            )
 
         content_results: list[SearchResult] = []
         full_frame = None
@@ -678,17 +705,47 @@ class LanceDBProvider(DocumentRepository):
         return deleted
 
     def delete_by_folder(self, folder_path: str) -> int:
-        safe = _sql_escape(folder_path)
+        safe = _like_escape(folder_path)
         deleted = self._count(
             lambda f: f["source_path"].fillna("").str.startswith(folder_path)
             | f["parent_directory"].fillna("").str.startswith(folder_path)
         )
         with self._write_lock:
             self._table.delete(
-                f"parent_directory LIKE '{safe}%' OR source_path LIKE '{safe}%'"
+                f"parent_directory LIKE '{safe}%' ESCAPE '{_LIKE_ESCAPE}' "
+                f"OR source_path LIKE '{safe}%' ESCAPE '{_LIKE_ESCAPE}'"
             )
             self._vocab_cache = None
         return deleted
+
+    def update_source_path(self, old_path: str, new_path: str) -> int:
+        if old_path == new_path:
+            return 0
+        old_safe = _sql_escape(old_path)
+        new_parent = str(Path(new_path).parent)
+        # count_rows(filter=...) avoids materialising the whole table on every
+        # inbox -> processing/processed move. Older lancedb builds may not take
+        # a filter, in which case the caller simply gets 0 (it ignores the count).
+        try:
+            updated = int(
+                self._table.count_rows(filter=f"source_path = '{old_safe}'")
+            )
+        except TypeError:
+            updated = 0
+        with self._write_lock:
+            self._table.update(
+                where=f"source_path = '{old_safe}'",
+                values={
+                    "source_path": new_path,
+                    "parent_directory": new_parent,
+                    "filename": Path(new_path).name,
+                },
+            )
+            # Path FTS now points at the old location; force live scans until
+            # the next reindex rebuild.
+            self._dirty = True
+            self._vocab_cache = None
+        return updated
 
     def clear(self) -> int:
         """Drop and recreate the table (full reset)."""

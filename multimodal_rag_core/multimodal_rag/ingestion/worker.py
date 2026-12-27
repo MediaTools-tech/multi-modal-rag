@@ -30,6 +30,7 @@ class IngestionWorker:
         inbox_dir: str | Path | None = None,
         allow_kind: Callable[[str], bool] | None = None,
         reindex: Callable[[], None] | None = None,
+        on_path_moved: Callable[[Path, Path], None] | None = None,
     ) -> None:
         self.queue = queue
         self.handlers = handlers
@@ -49,6 +50,10 @@ class IngestionWorker:
         # per file is O(n^2)). Called when the queue is idle and on stop; the
         # provider itself no-ops when nothing changed.
         self.reindex = reindex
+        # Vectors are indexed against the staged file path, so a later move to
+        # processed/failed must rewrite source_path in the index too; otherwise
+        # deletes/backfills never match the stored records.
+        self.on_path_moved = on_path_moved
         self._stop = threading.Event()
         self._pool: ThreadPoolExecutor | None = None
 
@@ -96,6 +101,26 @@ class IngestionWorker:
             shutil.move(str(source), str(destination))
         return destination
 
+    def _move_and_track(
+        self,
+        source: Path,
+        directory: Path,
+        record: FileRecord,
+        *,
+        sync_index: bool = True,
+    ) -> Path:
+        """Move a managed file and keep the queue row + indexed paths in sync."""
+        final = self._move(source, directory)
+        self.queue.state.update_path(record.id, final)
+        if sync_index and self.on_path_moved is not None:
+            try:
+                self.on_path_moved(source, final)
+            except Exception:  # noqa: BLE001
+                logger.exception(
+                    "Failed to rewrite indexed source_path %s -> %s", source, final
+                )
+        return final
+
     def _stability_timeout(self, source: Path) -> float:
         base = self.file_stable_seconds * 6 + 30
         try:
@@ -104,14 +129,21 @@ class IngestionWorker:
             size_mb = 0.0
         return base + size_mb * 2  # allow slower copies for large files
 
-    def _is_managed(self, source: Path) -> bool:
-        if self.inbox_dir is None:
-            return False
+    def _is_under(self, source: Path, directory: Path) -> bool:
         try:
-            source.resolve().relative_to(self.inbox_dir.resolve())
+            source.resolve().relative_to(Path(directory).resolve())
             return True
         except ValueError:
             return False
+
+    def _is_managed(self, source: Path) -> bool:
+        if self.inbox_dir is None:
+            return False
+        # A retryable failure leaves the row pointing at the staged processing
+        # path; keep treating it as managed so success still moves it on.
+        return self._is_under(source, self.inbox_dir) or self._is_under(
+            source, self.processing_dir
+        )
 
     def _fail_or_retry(
         self, record: FileRecord, message: str, source: Path, managed: bool
@@ -129,8 +161,7 @@ class IngestionWorker:
             self._stop.wait(backoff)
             return
         if managed and source.exists():
-            final = self._move(source, self.failed_dir)
-            self.queue.state.update_path(record.id, final)
+            self._move_and_track(source, self.failed_dir, record)
         self.queue.fail(record, message)
 
     def _process(self, record: FileRecord) -> None:
@@ -161,15 +192,17 @@ class IngestionWorker:
 
             if self.queue.is_duplicate(digest, exclude_id=record.id):
                 if managed:
-                    final = self._move(source, self.processed_dir)
-                    self.queue.state.update_path(record.id, final)
+                    self._move_and_track(
+                        source, self.processed_dir, record, sync_index=False
+                    )
                 self.queue.skip(record, f"duplicate content sha256={digest}")
                 return
 
             if record.kind is None or self._handler_for(record.kind) is None:
                 if managed:
-                    final = self._move(source, self.processed_dir)
-                    self.queue.state.update_path(record.id, final)
+                    self._move_and_track(
+                        source, self.processed_dir, record, sync_index=False
+                    )
                 self.queue.skip(record, f"unsupported file kind={record.kind!r}")
                 return
 
@@ -179,15 +212,16 @@ class IngestionWorker:
                 and not self.allow_kind(record.kind)
             ):
                 if managed:
-                    final = self._move(source, self.processed_dir)
-                    self.queue.state.update_path(record.id, final)
+                    self._move_and_track(
+                        source, self.processed_dir, record, sync_index=False
+                    )
                 self.queue.skip(
                     record, f"not allowed by SYSTEM_MODE (kind={record.kind})"
                 )
                 return
 
             staged = source
-            if managed:
+            if managed and not self._is_under(source, self.processing_dir):
                 staged = self._move(source, self.processing_dir)
                 self.queue.state.update_path(record.id, staged)
             try:
@@ -207,8 +241,7 @@ class IngestionWorker:
                 return
 
             if managed:
-                final = self._move(staged, self.processed_dir)
-                self.queue.state.update_path(record.id, final)
+                self._move_and_track(staged, self.processed_dir, record)
             self.queue.complete(record, output=output)
         except Exception as exc:
             logger.exception("Unexpected error processing record %s", record.id)

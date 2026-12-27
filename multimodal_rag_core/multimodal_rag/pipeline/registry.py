@@ -122,7 +122,22 @@ def _index_chunks(
                 summary.vector = context.embedder.embed_texts([summary.content])[0]
             records.append(summary)
 
-    context.repository.delete_by_path(meta["source_path"])
+    # Replace the file as a unit. The staged path alone is not enough: a
+    # previous successful ingest was rewritten to processed/ (or the file was
+    # moved/renamed), so also sweep any records sharing this content hash to
+    # avoid orphaning an old vector set.
+    stale_paths = {meta["source_path"]}
+    if meta.get("file_hash"):
+        try:
+            for existing in context.repository.get_by_file_hash(meta["file_hash"]):
+                if existing.source_path:
+                    stale_paths.add(existing.source_path)
+        except Exception:  # noqa: BLE001
+            logger.warning(
+                "Could not look up prior records for %s by hash", path.name
+            )
+    for source_path in stale_paths:
+        context.repository.delete_by_path(source_path)
     inserted = context.repository.insert(records)
     # Index refresh is deferred: the worker flushes reindex() once the queue
     # drains (or on stop), so a backfill rebuilds the LanceDB index once, not

@@ -16,6 +16,7 @@ __pycache__/
 # PyInstaller build output
 build/
 dist/
+.opencode/
 *.exe
 .venv/
 venv/

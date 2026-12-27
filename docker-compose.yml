@@ -7,10 +7,11 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD (non-default) in .env}
       POSTGRES_DB: ${POSTGRES_DB:-rag_db}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      # Localhost-only by default; override POSTGRES_BIND to expose deliberately.
+      - "${POSTGRES_BIND:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./docker/init-pgvector.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
@@ -60,9 +61,11 @@ services:
       SYSTEM_MODE: ${SYSTEM_MODE:-MULTI_MODAL_RAG}
       # Blank = default from SYSTEM_MODE; set POSTGRES/LANCEDB to override.
       ACTIVE_DB_ENGINE: ${ACTIVE_DB_ENGINE:-}
-      POSTGRES_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-rag_db}
-      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
-      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      # Do NOT set POSTGRES_URL here: the `environment` block outranks env_file,
+      # so it would silently discard a managed-DB/TLS URL from .env. Only point
+      # the component-built DSN at the compose service; POSTGRES_URL wins when set.
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
     volumes:
       - ./data:/data
     # Default command is `run` (watch inbox + process). Override for one-offs:
@@ -76,11 +79,11 @@ services:
     restart: unless-stopped
     environment:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@local.dev}
-      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-admin}
-      PGADMIN_CONFIG_SERVER_MODE: "False"
-      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:?Set PGADMIN_PASSWORD in .env}
+      PGADMIN_CONFIG_SERVER_MODE: "True"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "True"
     ports:
-      - "${PGADMIN_PORT:-5050}:80"
+      - "${PGADMIN_BIND:-127.0.0.1}:${PGADMIN_PORT:-5050}:80"
     depends_on:
       postgres:
         condition: service_healthy
