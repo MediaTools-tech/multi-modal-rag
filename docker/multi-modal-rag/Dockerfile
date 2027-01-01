@@ -17,7 +17,7 @@ RUN apt-get update \
 
 WORKDIR /src
 COPY pyproject.toml ./
-COPY multimodal_rag ./multimodal_rag
+COPY src ./src
 RUN python -m pip install --prefix=/install ".[${EXTRAS}]"
 
 # Static ffmpeg (single self-contained binary; we never use ffprobe).
@@ -43,6 +43,9 @@ USER mrag
 WORKDIR /home/mrag
 VOLUME ["/data"]
 
+# Headless ingestion worker/CLI image (no desktop GUI and no HTTP API).
+# Query/management tasks are run by overriding the entrypoint with mrag-query,
+# mrag-doctor, mrag-db-copy, or another mrag-ingest subcommand.
 ENTRYPOINT ["mrag-ingest"]
 CMD ["run"]
 

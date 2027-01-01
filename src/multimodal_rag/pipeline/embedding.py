@@ -338,7 +338,10 @@ def get_embedding_engine(
     if role.provider == "GOOGLE":
         if not role.api_key:
             raise RuntimeError(
-                "Embeddings need an API key: set EMBEDDINGS_API_KEY (or GOOGLE_API_KEY) in .env"
+                "Embeddings provider GOOGLE needs an API key: set "
+                "EMBEDDINGS_API_KEY (or GOOGLE_API_KEY) in .env, switch to "
+                "EMBEDDING_PROVIDER=LOCAL (no API key; downloads a local model), "
+                "or use EMBEDDING_PROVIDER=NONE for keyword-only search."
             )
         return GoogleEmbeddingEngine(settings, tracker)
     if role.provider == "LOCAL":

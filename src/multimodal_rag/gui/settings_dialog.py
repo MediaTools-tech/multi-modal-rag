@@ -164,8 +164,8 @@ MODEL_PRESETS: dict[str, dict[str, list[str]]] = {
         "OPENAI": ["gpt-4o-mini", "gpt-4o"],
         "ANTHROPIC": ["claude-3-5-sonnet-latest", "claude-3-5-haiku-latest"],
         "XAI": ["grok-3-mini", "grok-3"],
-        "OLLAMA": ["llama3.1:8b", "mistral:7b", "qwen2.5:7b"],
-        "LOCAL": ["llama3.1:8b", "mistral:7b", "qwen2.5:7b"],
+        "OLLAMA": ["granite4.2:3b", "qwen3.5:4b"],
+        "LOCAL": ["granite4.2:3b", "qwen3.5:4b"],
     },
     "VLM_MODEL": {
         "GEMINI": ["gemini-3.8-flash", "gemini-2.5-flash"],
@@ -173,8 +173,8 @@ MODEL_PRESETS: dict[str, dict[str, list[str]]] = {
         "OPENAI": ["gpt-4o-mini", "gpt-4o"],
         "ANTHROPIC": ["claude-3-5-sonnet-latest"],
         "XAI": ["grok-3-mini"],
-        "OLLAMA": ["qwen2-vl:7b", "llava:7b", "llama3.2-vision:11b"],
-        "LOCAL": ["qwen2-vl:7b", "llava:7b", "llama3.2-vision:11b"],
+        "OLLAMA": ["qwen3.5:4b", "qwen3-vl:4b", "qwen3-vl:8b"],
+        "LOCAL": ["qwen3.5:4b", "qwen3-vl:4b", "qwen3-vl:8b"],
         "NONE": [],
     },
 }
@@ -203,9 +203,9 @@ class _SteadyCombo(QComboBox):
 
 #: Fixed preset lists (no provider dependency) for the local-model fields.
 STATIC_MODEL_LISTS = {
-    "LLM_LOCAL_MODEL": ["llama3.1:8b", "mistral:7b", "qwen2.5:7b"],
-    "VLM_LOCAL_MODEL": ["qwen2-vl:7b", "llava:7b"],
-    "VLM_FALLBACK_MODEL": ["qwen2-vl:7b", "llava:7b"],
+    "LLM_LOCAL_MODEL": ["granite4.2:3b", "qwen3.5:4b"],
+    "VLM_LOCAL_MODEL": ["qwen3.5:4b", "qwen3-vl:4b", "qwen3-vl:8b"],
+    "VLM_FALLBACK_MODEL": ["qwen3.5:4b", "qwen3-vl:4b", "qwen3-vl:8b"],
     "RERANKER_MODEL": [
         "cross-encoder/ms-marco-MiniLM-L-6-v2",
         "BAAI/bge-reranker-base",
@@ -214,9 +214,11 @@ STATIC_MODEL_LISTS = {
 
 
 class SettingsDialog(QDialog):
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, parent: QWidget | None = None, *, fallback_settings: Settings | None = None
+    ) -> None:
         super().__init__(parent)
-        self.settings = self._fresh_settings()
+        self.settings = self._fresh_settings(fallback_settings)
         self.setWindowTitle("Settings")
         self.resize(620, 560)
         self.setMinimumSize(480, 320)
@@ -309,7 +311,7 @@ class SettingsDialog(QDialog):
         layout.addWidget(src)
 
     @staticmethod
-    def _fresh_settings():
+    def _fresh_settings(fallback: Settings | None = None) -> Settings:
         """Re-read .env from disk so external edits show up in the dialog.
 
         The main window also watches the file and applies changes live, but
@@ -318,16 +320,21 @@ class SettingsDialog(QDialog):
         to the startup values instead of crashing.
         """
         try:
-            previous = get_settings()
-        except Exception:  # noqa: BLE001
-            previous = None
-        try:
             return Settings()
         except Exception as exc:  # noqa: BLE001
             logger.warning("Settings re-read failed, showing startup values: %s", exc)
+            if fallback is not None:
+                return fallback
+            try:
+                previous = get_settings()
+            except Exception:  # noqa: BLE001
+                previous = None
             if previous is not None:
                 return previous
-            raise
+            try:
+                return Settings(_env_file=None)
+            except Exception:  # noqa: BLE001
+                return Settings.model_construct()
 
     def _enum_value(self, key: str) -> str:
         # Raw configured values, NOT role-resolved fallbacks: the dialog must
@@ -372,13 +379,17 @@ class SettingsDialog(QDialog):
         combo.blockSignals(True)
         try:
             combo.clear()
-            combo.addItems(items)
-            if current and current in items:
+            preset_items = [item for item in items if item]
+            # Keep one explicit blank slot so every model dropdown can be
+            # cleared or switched to a custom id by typing in the editable box.
+            combo.addItems([*preset_items, ""])
+            if current and current in preset_items:
                 combo.setCurrentText(current)
             elif current:
+                combo.setCurrentIndex(-1)
                 combo.setEditText(current)  # keep a custom (non-preset) value
             else:
-                combo.setCurrentIndex(-1)  # blank stays blank (nothing committed)
+                combo.setCurrentIndex(combo.findText(""))
         finally:
             combo.blockSignals(False)
 
@@ -386,7 +397,10 @@ class SettingsDialog(QDialog):
         combo = _SteadyCombo()
         combo.setEditable(True)
         combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-        combo.setToolTip("Pick a preset, or type any custom model id — the typed text is saved.")
+        combo.setToolTip(
+            "Pick a preset, choose the empty slot, or type any custom model id — "
+            "the typed text is saved."
+        )
         if key in MODEL_PROVIDER_KEY:
             presets = MODEL_PRESETS.get(key, {}).get(self._initial_provider(key), [])
         else:

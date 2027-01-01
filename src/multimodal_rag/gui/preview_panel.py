@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from multimodal_rag.config import get_settings
+from multimodal_rag.config import Settings, get_settings
 from multimodal_rag.gui.theme import get_palette
 
 _TEXT_SUFFIXES = {".txt", ".md", ".csv", ".json", ".log", ".rst", ".xml", ".html", ".htm"}
@@ -219,9 +219,12 @@ def find_vlc() -> str | None:
 
 
 class PreviewPanel(QWidget):
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, parent: QWidget | None = None, *, settings: Settings | None = None
+    ) -> None:
         super().__init__(parent)
-        self.palette = get_palette(get_settings().GUI_THEME.value)
+        resolved = settings or get_settings()
+        self.palette = get_palette(resolved.GUI_THEME.value)
         self._play_path: Path | None = None
         self._play_ts: float | None = None
         layout = QVBoxLayout(self)

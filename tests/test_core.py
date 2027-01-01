@@ -98,8 +98,8 @@ class NumericVariantTests(unittest.TestCase):
 
 
 class SettingsTests(unittest.TestCase):
-    def test_postgres_requires_a_non_default_password(self) -> None:
-        with self.assertRaises(pydantic.ValidationError):
+    def test_postgres_requires_a_password(self) -> None:
+        with self.assertRaises(pydantic.ValidationError) as ctx:
             Settings(
                 _env_file=None,
                 SYSTEM_MODE="DOC_ONLY_RAG",
@@ -107,10 +107,44 @@ class SettingsTests(unittest.TestCase):
                 POSTGRES_PASSWORD="",
                 POSTGRES_URL="",
             )
+        self.assertIn("POSTGRES_PASSWORD is empty", str(ctx.exception))
+
+    def test_postgres_accepts_any_non_empty_password(self) -> None:
+        settings = Settings(
+            _env_file=None,
+            ACTIVE_DB_ENGINE="POSTGRES",
+            POSTGRES_PASSWORD="password",
+        )
+        self.assertEqual(settings.POSTGRES_PASSWORD, "password")
 
     def test_lancedb_does_not_require_a_password(self) -> None:
-        settings = Settings(_env_file=None, ACTIVE_DB_ENGINE="LANCEDB")
+        settings = Settings(
+            _env_file=None,
+            ACTIVE_DB_ENGINE="LANCEDB",
+            POSTGRES_PASSWORD="",
+        )
         self.assertEqual(settings.ACTIVE_DB_ENGINE.value, "LANCEDB")
+
+    def test_lancedb_is_the_default_engine_for_every_mode(self) -> None:
+        for mode in ("DOC_ONLY_RAG", "MULTI_MODAL_RAG"):
+            with self.subTest(mode=mode):
+                settings = Settings(
+                    _env_file=None,
+                    SYSTEM_MODE=mode,
+                    ACTIVE_DB_ENGINE=None,
+                )
+                self.assertEqual(settings.ACTIVE_DB_ENGINE.value, "LANCEDB")
+
+    def test_local_embeddings_are_the_default(self) -> None:
+        settings = Settings(_env_file=None)
+        self.assertEqual(settings.EMBEDDING_PROVIDER.value, "LOCAL")
+        self.assertEqual(settings.EMBEDDING_MODEL, "BAAI/bge-base-en-v1.5")
+
+    def test_local_llm_and_vlm_defaults_use_current_models(self) -> None:
+        settings = Settings(_env_file=None)
+        self.assertEqual(settings.LLM_LOCAL_MODEL, "granite4.2:3b")
+        self.assertEqual(settings.VLM_LOCAL_MODEL, "qwen3.5:4b")
+        self.assertEqual(settings.VLM_FALLBACK_MODEL, "qwen3.5:4b")
 
 
 if __name__ == "__main__":

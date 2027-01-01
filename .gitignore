@@ -2,7 +2,6 @@
 .env
 *.env
 !*.env.example
-Makefile
 
 # Local data / state (queue, LanceDB, caches)
 data/
@@ -30,4 +29,24 @@ Thumbs.db
 .idea/
 .vscode/
 temp_local/
+
+# Local project notes / helpers
 AGENTS.md
+Makefile
+docs/REFRESHER.md
+
+# OpenCode chat exports / temporary files
+.opencode/
+session-*.md
+session-*.json
+opencode-export*
+*.tmp
+*.temp
+*.bak
+*.orig
+*.swp
+*.swo
+*.part
+*.log
+*~
+tmp/

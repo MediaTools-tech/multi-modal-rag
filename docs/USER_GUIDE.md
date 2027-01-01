@@ -183,8 +183,8 @@ The exe is unsigned, so SmartScreen/antivirus may warn. Video playback uses VLC 
 installed; VLC is optional.
 
 ### Option B — pip, complete default install (Windows/macOS/Linux)
+From the repository root:
 ```powershell
-cd multimodal_rag_core
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
@@ -208,21 +208,22 @@ pip install -e ".[all]"                               # everything (Docling, tor
 ### Option D — Docker (most portable, no Python setup)
 ```bash
 # from the repository root
-cp multimodal_rag_core/.env.example .env     # compose reads keys from here
+cp .env.example .env     # compose reads keys from here
+dc() { docker compose -f docker/multi-modal-rag/docker-compose.yml --env-file .env "$@"; }
 
 # build + run (default: parsing + Docling OCR, with static ffmpeg for audio/video)
-MRAG_EXTRAS=parsing,docling docker compose build app
-docker compose run --rm app scan
-docker compose up -d app
+MRAG_EXTRAS=parsing,docling dc build app
+dc run --rm app scan
+dc up -d app
 
 # document-only, smaller image (no ffmpeg; Docling OCR still included)
-MRAG_TARGET=runtime-slim MRAG_EXTRAS=parsing,docling docker compose build app
+MRAG_TARGET=runtime-slim MRAG_EXTRAS=parsing,docling dc build app
 
 # without OCR (smaller download, but scanned/image-only PDFs extract no text)
-MRAG_EXTRAS=parsing docker compose build app
+MRAG_EXTRAS=parsing dc build app
 
 # full ML image (local embeddings/reranker + Whisper/OpenCV on top of Docling) — largest
-MRAG_EXTRAS=all docker compose build app
+MRAG_EXTRAS=all dc build app
 ```
 
 **Image sizes (measured before Docling became default):** slim/no-ffmpeg `328 MB` → static ffmpeg `525 MB` → apt ffmpeg `955 MB`.
@@ -285,7 +286,7 @@ The most important settings:
 | Variable | Default | What it does |
 |---|---|---|
 | `SYSTEM_MODE` | `MULTI_MODAL_RAG` | content policy: `DOC_ONLY_RAG` = documents+images (audio/video skipped), `MULTI_MODAL_RAG` = + audio/video |
-| `ACTIVE_DB_ENGINE` | auto | storage engine; default from `SYSTEM_MODE`, set to override |
+| `ACTIVE_DB_ENGINE` | `LANCEDB` | storage engine; default for every `SYSTEM_MODE`, set `POSTGRES` to override |
 | `MRAG_HOME` | `~/.multimodal_rag` (or cwd if `.env` present) | app root for `.env`, `data/`, `state.db` |
 | `SEARCH_MODE` | `hybrid` | `auto` / `chunk` / `summary` / `hybrid` / `keyword` |
 | `SEARCH_TOP_K` | `10` (`.env.example` uses `5`) | passages retrieved before reranking/answer generation |
@@ -302,7 +303,7 @@ The most important settings:
 | `DOC_CHUNK_TOKENS` / `DOC_CHUNK_OVERLAP_TOKENS` | `0` / `0` | token target; `0` = 450 tokens in both modes (capped by 90% of the window only with embeddings); also sets the word-overlap ratio |
 | `GUI_THEME` | `Graphite` | desktop GUI colors: `Midnight` / `Graphite` / `Ocean` / `Daylight` (applies immediately) |
 | `RERANKER_PROVIDER` | `LOCAL` | set `NONE` to disable reranking |
-| `POSTGRES_HOST/PORT/USER/PASSWORD/DB` | `localhost/5432/postgres/(required)/rag_db` | Postgres connection (DB auto-created; full `POSTGRES_URL` overrides). `POSTGRES_PASSWORD` has no default and must be non-empty/non-`password` when the engine is POSTGRES |
+| `POSTGRES_HOST/PORT/USER/PASSWORD/DB` | `localhost/5432/postgres/(required)/rag_db` | Postgres connection (DB auto-created; full `POSTGRES_URL` overrides). `POSTGRES_PASSWORD` has no default and must be non-empty when the engine is POSTGRES; any value is accepted, including an existing server's password |
 | `LANCEDB_DIR` | `<app_root>/data/lancedb_lakehouse` | LanceDB store |
 
 Relative paths are resolved against `MRAG_HOME`/app root, **not** your shell's cwd.
@@ -396,18 +397,21 @@ per-role keys. Omit the Google values entirely for offline document search.
 
 ---
 
-## 5. Start Postgres (only for `DOC_ONLY_RAG` or the Postgres backend)
+## 5. Start Postgres (only when using the Postgres backend)
 
 ```bash
 # from the repository root
-make pg-up        # or:  docker compose up -d postgres
+make pg-up        # or: docker compose -f docker/multi-modal-rag/docker-compose.yml --env-file .env up -d postgres
 make pg-admin     # optional pgAdmin UI at http://localhost:5050 (admin@local.dev / admin)
 make pg-psql      # psql shell
 make pg-down      # stop (data kept)
 make pg-reset     # DESTRUCTIVE: delete the pgdata volume
 ```
-The image is `pgvector/pgvector:pg16`; `docker/init-pgvector.sql` enables the `vector` extension.
+The image is `pgvector/pgvector:pg16`; `docker/multi-modal-rag/init-pgvector.sql` enables the `vector` extension.
 `POSTGRES_URL` in `.env` already points at `localhost:5432`.
+`POSTGRES_PASSWORD` in `.env` must match the password Postgres expects. Compose uses that same
+value when initializing a new `pgdata` volume; an existing volume keeps its old password even if
+you edit `.env` (change it inside Postgres or reset the volume when switching to a new one).
 
 ---
 
@@ -489,7 +493,8 @@ and asks for a cited answer; without a key it prints the passages and a note ins
 
 In Docker, the image entrypoint is `mrag-ingest`, so override it for queries:
 ```bash
-docker compose run --rm --entrypoint mrag-query app "mansion garden" --answer
+docker compose -f docker/multi-modal-rag/docker-compose.yml --env-file .env \
+  run --rm --entrypoint mrag-query app "mansion garden" --answer
 ```
 
 #### Library equivalent
@@ -523,13 +528,16 @@ the worker and should not be used as drop targets. With no GUI/watcher active, n
 until you call `mrag-ingest scan` or `add`.
 
 ### 7.5 Switch DB engines
-`SYSTEM_MODE` controls the default engine and content policy:
+`SYSTEM_MODE` controls content policy; both modes use embedded LanceDB by default:
 ```env
-# Document-only (Postgres + pgvector + tsvector)
+# Document-only content policy (documents + images; audio/video skipped)
 SYSTEM_MODE=DOC_ONLY_RAG
 
-# Multimodal (LanceDB)
+# Full multimodal content policy
 SYSTEM_MODE=MULTI_MODAL_RAG
+
+# Optional: use Postgres/pgvector for either content policy
+ACTIVE_DB_ENGINE=POSTGRES
 ```
 Each engine keeps its own store. To avoid re-parsing and re-embedding, copy the existing
 index first:
@@ -556,6 +564,7 @@ backend — indexing runs in the durable queue in background threads, and search
 
 ```bash
 mrag-gui                     # PySide6-Essentials is already in requirements.txt
+python -m multimodal_rag     # same GUI (from src/ or after an editable install)
 # (extras users: pip install -e ".[gui]")
 ```
 What you can do:
@@ -583,8 +592,14 @@ What you can do:
   Changes apply immediately by rebuilding the backend in-process. DB-engine switches also
   reload live and auto-copy missing vectors when `state.db` is shared; storage-path changes
   are the exception and require an app restart.
+- Model dropdowns include an empty slot: select it (or type directly) to enter a custom model id
+  when a provider's preset list is outdated or a new model is needed.
 - The status bar shows the active mode, indexed file/record counts, queue stats, and the result
   of the last backend reload.
+- If `.env` fails validation at startup (for example `ACTIVE_DB_ENGINE=POSTGRES` without a
+  valid `POSTGRES_PASSWORD`), the window still opens and shows the error in chat instead of
+  crashing. Fix it in **Settings** or edit `.env`; the backend starts automatically once the
+  settings are valid. CLI commands still fail fast on invalid settings.
 
 Notes:
 - **Cross-platform**: Windows, macOS and Linux desktops. The code has no OS branching.
@@ -603,10 +618,10 @@ Notes:
   text LLM; uncheck it for retrieved passages only. Without a key it shows passages and a note.
 
 #### Build a Windows `.exe` (optional)
+From the repository root:
 ```bash
-cd multimodal_rag_core
 pip install -e ".[gui,build]"     # installs PySide6 + PyInstaller
-python build_gui.py               # builds and seeds .env / .env.example next to the exe
+python packaging/pyinstaller/build_gui.py  # builds and seeds .env / .env.example next to the exe
 # -> dist/MultiModalRAG/MultiModalRAG.exe
 ```
 `build_gui.py` copies `.env.example` to `dist/MultiModalRAG/.env` (blank keys, only when missing)
@@ -630,6 +645,10 @@ to Microsoft WDSI and the AV vendor. We deliberately do **not** bundle ffmpeg in
 
 ## 8. Docker details
 
+The `app` image is a headless **ingestion worker/CLI** (`mrag-ingest run`), not an HTTP API
+or the desktop GUI. Code changes require rebuilding the image (`make app-build`), not just
+restarting the container; `ACTIVE_DB_ENGINE` defaults to `LANCEDB`.
+
 ```bash
 make app-build     # build the app image
 make app-up        # start the ingestion service (watch + process)
@@ -642,13 +661,16 @@ Useful environment overrides (in the compose `.env` or shell):
 |---|---|
 | `MRAG_EXTRAS` | pip extras baked in (`parsing`, `lancedb,postgres,parsing`, `all`, ...) |
 | `MRAG_TARGET` | `runtime` (with static ffmpeg) or `runtime-slim` (no ffmpeg) |
-| `SYSTEM_MODE` | forwarded into the container |
+| `SYSTEM_MODE` | forwarded into the container (content policy) |
+| `ACTIVE_DB_ENGINE` | `LANCEDB` by default; set `POSTGRES` to use the compose Postgres service |
 | `GOOGLE_API_KEY`, `DEEPSEEK_API_KEY` | forwarded into the container |
 
-One-off commands inside the image:
+One-off commands inside the image (from the repository root):
 ```bash
-docker compose run --rm app add /data/inbox/video.mp4
-docker compose run --rm app status --failed
+docker compose -f docker/multi-modal-rag/docker-compose.yml --env-file .env \
+  run --rm app add /data/inbox/video.mp4
+docker compose -f docker/multi-modal-rag/docker-compose.yml --env-file .env \
+  run --rm app status --failed
 ```
 
 ---
@@ -666,6 +688,7 @@ docker compose run --rm app status --failed
 | Frames produce no captions | VLM not configured | set `VLM_PROVIDER=GEMINI` and `VLM_API_KEY` (or `GOOGLE_API_KEY`) |
 | GUI shows a headless hint and exits | no display session | run on a desktop; use the CLIs on servers |
 | Settings saved but search behavior did not change | backend still reloading or setting needs restart | wait for the status bar; storage-path settings need an app restart |
+| GUI opens with a configuration error in chat | invalid `.env` values (e.g. POSTGRES without a valid password) | fix them in **Settings** or `.env`; the backend starts automatically once valid |
 | Files stuck in `processing` | crash mid-job | `mrag-ingest reset-stale`, then `run` |
 | Same file indexed twice | different content? | dedupe is by content hash; use `--force` to overwrite |
 | Postgres won't start on WSL | pgdata on `/mnt/*` | use the named Docker volume (default) |

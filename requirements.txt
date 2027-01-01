@@ -23,6 +23,8 @@ watchdog>=4.0
 # Vector stores (both engines; only the active one is used)
 lancedb>=0.15
 pyarrow>=17.0
+# LanceDBProvider reads/writes Lance tables through pandas DataFrames.
+pandas>=2.0
 psycopg[binary]>=3.2
 pgvector>=0.3
 
@@ -56,6 +58,6 @@ PySide6-Essentials>=6.7
 # EmbeddingGemma 2) and the cross-encoder reranker. torch comes via docling
 # above, so this is incremental. transformers rides along with
 # sentence-transformers but must stay current for launch-day architectures
-# (e.g. EmbeddingGemma 2's embedding_gemma2) — upgrade it on load failures.
+# (e.g. EmbeddingGemma 2's embedding_gemma2) ï¿½ upgrade it on load failures.
 sentence-transformers>=6.1.0
 transformers>=4.56

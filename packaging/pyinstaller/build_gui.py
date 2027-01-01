@@ -1,6 +1,6 @@
 """Build the desktop GUI and seed its distribution config.
 
-    python build_gui.py
+    python packaging/pyinstaller/build_gui.py
 
 Runs PyInstaller (mrag-gui.spec) then refreshes `.env.example` next to the exe
 and seeds `.env` from it only if missing (never overwrites live keys), so the
@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
 
 
 def main() -> int:
@@ -28,14 +29,25 @@ def main() -> int:
         return 1
 
     result = subprocess.run(
-        [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "mrag-gui.spec"],
-        cwd=str(HERE),
+        [
+            sys.executable,
+            "-m",
+            "PyInstaller",
+            "--noconfirm",
+            "--clean",
+            "--distpath",
+            str(ROOT / "dist"),
+            "--workpath",
+            str(ROOT / "build"),
+            str(HERE / "mrag-gui.spec"),
+        ],
+        cwd=str(ROOT),
     )
     if result.returncode != 0:
         return result.returncode
 
-    dist = HERE / "dist" / "MultiModalRAG"
-    example = HERE / ".env.example"
+    dist = ROOT / "dist" / "MultiModalRAG"
+    example = ROOT / ".env.example"
     if not dist.is_dir() or not example.is_file():
         print(f"Expected {dist} and {example} to exist after the build.", file=sys.stderr)
         return 1

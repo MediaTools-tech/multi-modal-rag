@@ -195,7 +195,7 @@ class LanceDBProvider(DocumentRepository):
         except ImportError as exc:
             raise RuntimeError(
                 "LanceDB is not installed. Install it with `pip install lancedb pyarrow` "
-                "or set SYSTEM_MODE=DOC_ONLY_RAG / ACTIVE_DB_ENGINE=POSTGRES."
+                "or set ACTIVE_DB_ENGINE=POSTGRES."
             ) from exc
         self.db_path.mkdir(parents=True, exist_ok=True)
         self._conn = lancedb.connect(str(self.db_path))

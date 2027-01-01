@@ -1,9 +1,9 @@
 # PyInstaller spec for the desktop GUI.
 #
-# Build (run from this directory, on the target OS):
-#   python build_gui.py            # recommended: also seeds .env/.env.example
+# Build (run from the repository root, on the target OS):
+#   python packaging/pyinstaller/build_gui.py  # recommended: also seeds .env/.env.example
 #   # or raw:
-#   pip install -e ".[gui,build]" && pyinstaller --clean mrag-gui.spec
+#   pip install -e ".[gui,build]" && pyinstaller --clean packaging/pyinstaller/mrag-gui.spec
 # Output: dist/MultiModalRAG/MultiModalRAG.exe  (Windows)
 #
 # For a single-file exe instead of a folder, set ONEFILE = True below.
@@ -14,6 +14,7 @@ ONEFILE = False
 import glob  # noqa: E402
 import os  # noqa: E402
 import shutil  # noqa: E402
+import sys  # noqa: E402
 
 from PyInstaller.utils.hooks import (  # noqa: E402
     collect_all,
@@ -21,6 +22,11 @@ from PyInstaller.utils.hooks import (  # noqa: E402
     copy_metadata,
     get_package_paths,
 )
+
+ROOT = os.path.abspath(os.path.join(SPECPATH, "..", ".."))
+SRC = os.path.join(ROOT, "src")
+if SRC not in sys.path:
+    sys.path.insert(0, SRC)
 
 hidden = collect_submodules("multimodal_rag")
 hidden += ["google.genai", "google.genai.types", "openai", "anthropic"]
@@ -31,13 +37,13 @@ binaries = []
 # Bundle .env.example so a frozen first run can seed .env + .env.example next
 # to the exe (see _seed_frozen_env in gui/app.py). Lands in _internal/
 # (onedir) or the extraction root (onefile); both are covered at runtime.
-datas += [(os.path.join(SPECPATH, ".env.example"), ".")]
+datas += [(os.path.join(ROOT, ".env.example"), ".")]
 
 # Optional keyword expansion uses a bundled WordNet-derived synonym map. Keep it
 # next to the package so importlib.resources can find it inside the frozen app.
 datas += [
     (
-        os.path.join(SPECPATH, "multimodal_rag", "assets", "synonyms.json.gz"),
+        os.path.join(SRC, "multimodal_rag", "assets", "synonyms.json.gz"),
         "multimodal_rag/assets",
     )
 ]
@@ -51,6 +57,10 @@ datas += [
 _ML_PACKAGES = [
     "transformers",
     "sentence_transformers",
+    # transformers 5.x imports kernels, which reads python_depends.json at
+    # import time; without its data files frozen warmup fails with
+    # "Cannot load dependency data, is kernels correctly installed?".
+    "kernels",
     "huggingface_hub",
     "tokenizers",
     "safetensors",
@@ -87,14 +97,14 @@ for _pattern in ("*.pyd", "*.dll"):
 hidden += ["torchvision._C", "torchvision._C_stable", "torchvision.image_stable"]
 
 a = Analysis(
-    ["mrag_gui.py"],
-    pathex=["."],
+    [os.path.join(SPECPATH, "mrag_gui.py")],
+    pathex=[SRC],
     binaries=binaries,
     datas=datas,
     hiddenimports=hidden,
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=["mrag_runtime_hook.py"],
+    runtime_hooks=[os.path.join(SPECPATH, "mrag_runtime_hook.py")],
     excludes=["tkinter", "matplotlib", "PyQt5", "PyQt6"],
     noarchive=False,
 )
@@ -111,7 +121,7 @@ if ONEFILE:
         strip=False,
         upx=False,  # keep False: UPX compression raises AV false positives
         console=False,
-        version="mrag_gui_version.txt",
+        version=os.path.join(SPECPATH, "mrag_gui_version.txt"),
         icon=None,  # put an .ico next to this spec and set icon="mrag.ico"
     )
 else:
@@ -125,7 +135,7 @@ else:
         strip=False,
         upx=False,  # keep False: UPX compression raises AV false positives
         console=False,
-        version="mrag_gui_version.txt",
+        version=os.path.join(SPECPATH, "mrag_gui_version.txt"),
         icon=None,  # put an .ico next to this spec and set icon="mrag.ico"
     )
     coll = COLLECT(
@@ -139,11 +149,12 @@ else:
 
 # Seed first-run config next to the exe from the template (never real keys:
 # this copies .env.example only). Runs on every build, including raw
-# `pyinstaller mrag-gui.spec`, so build_gui.py is no longer required for it.
+# `pyinstaller packaging/pyinstaller/mrag-gui.spec`, so build_gui.py is no longer required for it.
 # .env.example is always refreshed; .env is created only if missing, so a
 # rebuild never wipes the user's live keys.
-_example = os.path.join(SPECPATH, ".env.example")
-_dist = os.path.join(SPECPATH, "dist", "MultiModalRAG" if not ONEFILE else "")
+_example = os.path.join(ROOT, ".env.example")
+_dist_root = globals().get("DISTPATH", os.path.join(ROOT, "dist"))
+_dist = os.path.join(_dist_root, "MultiModalRAG" if not ONEFILE else "")
 if os.path.isfile(_example) and os.path.isdir(_dist):
     shutil.copyfile(_example, os.path.join(_dist, ".env.example"))
     _env_target = os.path.join(_dist, ".env")

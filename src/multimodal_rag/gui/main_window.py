@@ -16,12 +16,13 @@ from PySide6.QtWidgets import (
     QStatusBar,
 )
 
-from multimodal_rag.config import SearchMode, Settings, get_settings
+from multimodal_rag.config import DBEngine, SearchMode, Settings, get_settings
 from multimodal_rag.gui.chat_panel import ChatPanel
 from multimodal_rag.gui.ingest_panel import IngestPanel
 from multimodal_rag.gui.preview_panel import PreviewPanel
 from multimodal_rag.gui.services import BackendService
 from multimodal_rag.gui.settings_dialog import SettingsDialog
+from multimodal_rag.gui.settings_errors import format_settings_error
 from multimodal_rag.gui.theme import app_qss, get_palette
 from multimodal_rag.gui.workers import (
     BackfillWorker,
@@ -57,9 +58,15 @@ class MainWindow(QMainWindow):
         }
     )
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        settings: Settings | None = None,
+        startup_error: Exception | None = None,
+    ) -> None:
         super().__init__()
-        self.settings = get_settings()
+        self.settings = settings or get_settings()
+        self._startup_error = startup_error
         self.service = BackendService(self.settings)
         self._results: dict[str, object] = {}
         self._result_seq = 0
@@ -81,15 +88,22 @@ class MainWindow(QMainWindow):
         self._env_timer = QTimer(self)
         self._env_timer.timeout.connect(self._check_env_changes)
         self._env_timer.start(1000)
-        self._start_backend()
+        if self._startup_error is not None:
+            self._show_settings_error(
+                self._startup_error,
+                "The saved configuration (.env) is invalid, so the backend did not start:",
+                startup=True,
+            )
+        else:
+            self._start_backend()
 
     def _build_ui(self) -> None:
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.setCentralWidget(splitter)
 
-        self.ingest_panel = IngestPanel(self)
-        self.chat_panel = ChatPanel(self)
-        self.preview_panel = PreviewPanel(self)
+        self.ingest_panel = IngestPanel(self, settings=self.settings)
+        self.chat_panel = ChatPanel(self, settings=self.settings)
+        self.preview_panel = PreviewPanel(self, settings=self.settings)
         splitter.addWidget(self.ingest_panel)
         splitter.addWidget(self.chat_panel)
         splitter.addWidget(self.preview_panel)
@@ -162,20 +176,28 @@ class MainWindow(QMainWindow):
             self.chat_panel.set_backend_state(
                 False, "Backend failed to start — see the message above."
             )
-            if "has embedding" in error and "EMBEDDING_DIMENSION" in error:
+            if "EMBEDDING_DIMENSION" in error and (
+                "has embedding" in error or "dimensional vectors" in error
+            ):
                 self._on_dimension_blocked(error)
                 return
             if "EMBEDDING_MODEL_NOT_CACHED" in error or "EMBEDDING_MODEL_UNSUPPORTED" in error:
                 self._on_embedding_model_blocked(error)
                 return
-            QMessageBox.critical(
-                self,
-                "Backend failed",
-                f"Could not initialize the backend:\n{error}\n\n"
-                "Check .env, Postgres/Docker, and the selected engine. "
-                "You can still edit Settings and restart.",
+            if self.settings.ACTIVE_DB_ENGINE is DBEngine.POSTGRES:
+                hint = (
+                    "Check that Postgres is running and that Settings → Postgres "
+                    "(host, port, user, password, or POSTGRES_URL) matches it."
+                )
+            else:
+                hint = (
+                    "Check the database configuration in Settings and that the "
+                    "required backend package is installed."
+                )
+            self.chat_panel.add_assistant_message(
+                f"Backend failed to start:\n\n{error}\n\n"
+                f"{hint} Saving valid settings retries the backend."
             )
-            self.chat_panel.add_assistant_message(f"Backend failed to start: {error}")
             return
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._refresh)
@@ -815,7 +837,7 @@ class MainWindow(QMainWindow):
 
     def _on_settings(self) -> None:
         before = self.settings
-        dialog = SettingsDialog(self)
+        dialog = SettingsDialog(self, fallback_settings=self.settings)
         self._settings_dialog_open = True
         try:
             accepted = dialog.exec() == SettingsDialog.DialogCode.Accepted
@@ -827,18 +849,51 @@ class MainWindow(QMainWindow):
         try:
             new_settings = Settings()
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(
-                self,
-                "Settings could not be reloaded",
-                f"The saved .env is not valid:\n{exc}\n\n"
-                "Fix it in the Settings dialog or a text editor.",
+            self._show_settings_error(
+                exc,
+                "The saved configuration (.env) is still invalid:",
+                startup=self._startup_error is not None,
             )
             return
         changed = self._changed_setting_fields(before, new_settings)
         if not changed:
-            self.statusBar().showMessage("No settings changed.", 4000)
+            if self._startup_error is not None:
+                self._resume_after_settings_fix()
+            else:
+                self.statusBar().showMessage("No settings changed.", 4000)
             return
         self._queue_settings_apply(new_settings, changed, "Settings")
+
+    def _show_settings_error(
+        self, error: Exception, intro: str, *, startup: bool = False
+    ) -> None:
+        logger.warning("Invalid configuration: %s", error)
+        if startup:
+            self.chat_panel.set_backend_state(
+                False, "Fix the configuration in Settings to start the backend."
+            )
+            tail = "The backend will start automatically once the settings are valid."
+        else:
+            tail = (
+                "The running backend keeps using the last valid settings; "
+                "the change will apply automatically once the settings are valid."
+            )
+        self.statusBar().showMessage("Configuration error — see chat for details.", 8000)
+        message = format_settings_error(error)
+        self.chat_panel.add_assistant_message(
+            f"{intro}\n\n{message}\n\n"
+            "Open **Settings** to correct it (or edit `.env`), then save. "
+            f"{tail}"
+        )
+
+    def _resume_after_settings_fix(self) -> None:
+        if self._startup_error is None:
+            return
+        self._startup_error = None
+        self.chat_panel.add_assistant_message(
+            "Configuration is valid again; starting the backend..."
+        )
+        self._start_backend()
 
     def _current_env_stamp(self):
         try:
@@ -868,9 +923,14 @@ class MainWindow(QMainWindow):
             new_settings = Settings()
         except Exception as exc:  # noqa: BLE001
             logger.warning("Could not reload settings from %s: %s", self._env_path, exc)
-            self.statusBar().showMessage(f".env reload failed: {exc}", 8000)
+            self._show_settings_error(
+                exc,
+                f"The saved configuration ({self._env_path}) is invalid:",
+                startup=self._startup_error is not None,
+            )
             return
         if new_settings == self.settings:
+            self._resume_after_settings_fix()
             return
         changed = self._changed_setting_fields(self.settings, new_settings)
         if changed:
@@ -914,6 +974,8 @@ class MainWindow(QMainWindow):
     def _apply_settings(
         self, new_settings, changed: set[str], source: str
     ) -> None:
+        recovering = self._startup_error is not None
+        self._startup_error = None
         get_settings.cache_clear()
         if "GUI_THEME" in changed:
             self._apply_theme(new_settings.GUI_THEME.value)
@@ -925,7 +987,13 @@ class MainWindow(QMainWindow):
             if "SEARCH_MODE" in changed:
                 self.chat_panel.set_mode(new_settings.SEARCH_MODE.value)
             self._update_path_tooltips()
-            self.statusBar().showMessage(f"Settings applied from {source}.", 6000)
+            if recovering:
+                self.chat_panel.add_assistant_message(
+                    "Configuration is valid again; starting the backend..."
+                )
+                self._start_backend()
+            else:
+                self.statusBar().showMessage(f"Settings applied from {source}.", 6000)
             return
         if "ACTIVE_DB_ENGINE" in changed:
             engine = new_settings.ACTIVE_DB_ENGINE

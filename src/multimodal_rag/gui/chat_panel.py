@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from multimodal_rag.config import get_settings
+from multimodal_rag.config import Settings, get_settings
 from multimodal_rag.gui.theme import get_palette
 
 # Matches bare http(s):// URLs that are not already part of a markdown link.
@@ -67,7 +67,9 @@ class ChatPanel(QWidget):
     query_submitted = Signal(str)
     result_clicked = Signal(object)
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, parent: QWidget | None = None, *, settings: Settings | None = None
+    ) -> None:
         super().__init__(parent)
         self._loading: QWidget | None = None
         self._active_query_row: QWidget | None = None
@@ -76,7 +78,9 @@ class ChatPanel(QWidget):
         self._backend_reason = "Waiting for the database and index to load..."
         self._busy = False
         self._busy_reason = "Searching... please wait."
-        self.palette = get_palette(get_settings().GUI_THEME.value)
+        self._startup_settings = settings
+        resolved = settings or get_settings()
+        self.palette = get_palette(resolved.GUI_THEME.value)
         self._build()
 
     def _build(self) -> None:
@@ -99,7 +103,7 @@ class ChatPanel(QWidget):
         # Settings panel stay in sync. Without an embedding engine only
         # keyword retrieval can run, so show that from the start.
         try:
-            settings = get_settings()
+            settings = self._startup_settings or get_settings()
             default_mode = (
                 "keyword"
                 if settings.EMBEDDING_PROVIDER.value == "NONE"

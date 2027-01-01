@@ -44,10 +44,12 @@ Key vocabulary used throughout this project:
 
 A **dual-engine, hybrid, multimodal RAG framework** with one toggle:
 
-| `SYSTEM_MODE` | Storage engine | Use case |
+| `SYSTEM_MODE` | Content policy | Default storage engine |
 |---|---|---|
-| `DOC_ONLY_RAG` | PostgreSQL + pgvector + `tsvector` | Documents (PDF/DOCX/XLSX/MD/TXT) |
-| `MULTI_MODAL_RAG` | Embedded LanceDB (Arrow) | Documents + audio transcripts + video keyframes |
+| `DOC_ONLY_RAG` | Documents (PDF/DOCX/XLSX/MD/TXT) + images; audio/video skipped | Embedded LanceDB (Arrow) |
+| `MULTI_MODAL_RAG` | Documents + audio transcripts + video keyframes | Embedded LanceDB (Arrow) |
+
+Set `ACTIVE_DB_ENGINE=POSTGRES` to use Postgres + pgvector + `tsvector` for either policy.
 
 Retrieval is **summary-aware hybrid**:
 
@@ -471,7 +473,7 @@ A `RateLimiter` paces requests to `VLM_MAX_RPM` (default 15).
   `RoleSettings` objects are the single source of truth; consumers never read vendor keys directly.
   Vendor-centric names remain as deprecated fallbacks.
 - `SYSTEM_MODE` (content policy) and `ACTIVE_DB_ENGINE` (storage) are **orthogonal**.
-  `MODE_TO_ENGINE` only supplies the default engine; an explicit `ACTIVE_DB_ENGINE`
+  Storage defaults to embedded `LANCEDB` for every mode; an explicit `ACTIVE_DB_ENGINE`
   overrides it (with a warning), so multimodal content may run on Postgres and documents
   on LanceDB.
 - `KNOWN_EMBEDDING_DIMS` validates `EMBEDDING_DIMENSION` against the chosen model
@@ -523,7 +525,7 @@ Flow: `embed_query` → `run_search` (chunk/summary/hybrid) → `print_results`
 (+ optional `synthesize_answer` via `LLM_PROVIDER`; `ANSWER_TOP_K` limits how many
 retrieved passages reach the prompt, default 3, `0` = all). Defaults come from settings
 (`SEARCH_MODE`, `SEARCH_TOP_K`, reranker). In Docker the entrypoint is `mrag-ingest`, so use
-`docker compose run --rm --entrypoint mrag-query app "..."`.
+`docker compose -f docker/multi-modal-rag/docker-compose.yml --env-file .env run --rm --entrypoint mrag-query app "..."`.
 
 Library equivalent:
 ```python
@@ -577,7 +579,8 @@ equivalent extra for pyproject users. Design:
   input. On an AVX2-less host, point `ACTIVE_DB_ENGINE=POSTGRES` to keep multimodal content.
 - Cross-platform (no OS branching); `app.py` has a **headless guard** that prints a hint and
   exits `2` when there is no `DISPLAY`/`WAYLAND_DISPLAY` (so servers fail gracefully). Not
-  runnable in Docker (no display). PyInstaller spec (`mrag-gui.spec`) builds a Windows `.exe`.
+  runnable in Docker (no display). PyInstaller spec (`packaging/pyinstaller/mrag-gui.spec`)
+  builds a Windows `.exe`.
 
 ---
 

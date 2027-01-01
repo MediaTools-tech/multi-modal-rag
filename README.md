@@ -6,8 +6,10 @@
 
 A CPU-friendly, free-tier-first RAG framework that toggles between:
 
-- **DOC_ONLY_RAG** — PostgreSQL + pgvector + native `tsvector` full-text search.
-- **MULTI_MODAL_RAG** — embedded LanceDB (documents, audio transcripts, video keyframes).
+- **DOC_ONLY_RAG** — document-only content policy (documents + images; audio/video skipped).
+- **MULTI_MODAL_RAG** — full content policy (documents, images, audio transcripts, video keyframes).
+
+Both content policies use embedded LanceDB by default; set `ACTIVE_DB_ENGINE=POSTGRES` for pgvector.
 
 Retrieval is **summary-aware hybrid**: vector + corpus-wide lexical + per-file summary
 rankings fused with Reciprocal Rank Fusion (RRF), with an optional CPU-friendly
@@ -17,7 +19,7 @@ cross-encoder re-ranker.
 
 - **Python >= 3.11** (3.12 recommended) — not required for the Windows executable; required for
   the pip and Docker options.
-- **AVX2 CPU required for LanceDB — the default engine (`MULTI_MODAL_RAG`).** Older CPUs may
+- **AVX2 CPU required for LanceDB — the default engine for both content policies.** Older CPUs may
   lack AVX2 support. Without AVX2, `pylance` aborts with `Illegal instruction` (a native crash,
   not a catchable Python error).
   On such hosts set `ACTIVE_DB_ENGINE=POSTGRES` (needs Postgres).
@@ -71,24 +73,24 @@ full Windows walkthrough, offline/keyword-only setups, GUI details, and troubles
 
 ```
 .
-├── docker-compose.yml        # postgres(+pgvector), pgadmin, and the app image
-├── docker/init-pgvector.sql
-├── Makefile                  # pg-* and app-* helpers
-└── multimodal_rag_core/      # the Python package
-    ├── pyproject.toml        # deps + optional extras + console scripts
-    ├── requirements.txt      # complete default install (incl. GUI)
-    ├── Dockerfile            # multi-stage, includes ffmpeg
-    ├── mrag-gui.spec         # PyInstaller spec for the Windows .exe
-    └── multimodal_rag/
-        ├── config.py         # pydantic settings + APP_ROOT/MRAG_HOME resolution
-        ├── query.py          # `mrag-query` CLI (retrieval + cited answer)
-        ├── core/             # VectorRecord, SearchResult, FileSearchGroup
-        ├── search/           # lexical (BM25), hybrid (RRF), reranker
-        ├── database/         # repository ABC, postgres/lancedb providers, `mrag-db-copy`
-        ├── pipeline/         # parsing, embeddings, media, registry
-        ├── ingestion/        # durable SQLite queue, watcher, worker, `mrag-ingest`
-        ├── gui/              # PySide6 desktop app (`mrag-gui`)
-        └── utils/            # api clients, rate limiting, token tracking, embedding budget
+├── pyproject.toml              # deps + optional extras + console scripts
+├── requirements.txt            # complete default install (incl. GUI)
+├── .env.example                # configuration template
+├── Makefile                    # pg-* and app-* helpers
+├── src/multimodal_rag/         # the Python package
+│   ├── config.py               # pydantic settings + APP_ROOT/MRAG_HOME resolution
+│   ├── query.py                # `mrag-query` CLI (retrieval + cited answer)
+│   ├── core/                   # VectorRecord, SearchResult, FileSearchGroup
+│   ├── search/                 # lexical (BM25), hybrid (RRF), reranker
+│   ├── database/               # repository ABC, postgres/lancedb providers, `mrag-db-copy`
+│   ├── pipeline/               # parsing, embeddings, media, registry
+│   ├── ingestion/              # durable SQLite queue, watcher, worker, `mrag-ingest`
+│   ├── gui/                    # PySide6 desktop app (`mrag-gui`)
+│   └── utils/                  # api clients, rate limiting, token tracking, embedding budget
+├── tests/                      # stdlib unittest suite
+├── packaging/pyinstaller/      # spec + build helper for the Windows .exe
+├── docker/multi-modal-rag/     # Dockerfile, compose, init-pgvector.sql
+└── docs/                       # design, user guide, refresher
 ```
 
 ## Install
@@ -108,13 +110,33 @@ the folder is portable (~1.5 GB extracted).
 ### Option B — pip (full default)
 
 ```bash
-cd multimodal_rag_core
+# from the repository root
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 pip install -e . --no-deps   # registers the mrag-* commands (requirements.txt holds only third-party deps)
 cp .env.example .env        # then edit .env
 mrag-ingest status
 ```
+
+#### Linux / WSL2 system prerequisites
+
+`requirements.txt` contains the same pip packages on Windows and Linux. On Ubuntu/WSL2,
+install the non-pip system libraries separately:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y python3-venv ffmpeg \
+  libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinerama0 \
+  libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0
+```
+
+- The `libxkbcommon-x11-0` / `libxcb-*` packages are needed by the **PySide6 GUI**
+  (`mrag-gui`); the CLI works without them.
+- `ffmpeg` is optional and only needed for video audio extraction.
+- `vlc` is optional and only needed for timestamped video playback in the GUI.
+- **WSL2 GUI requires WSLg** (Windows 11 / recent WSL2) for an X11/Wayland display; on a
+  headless Linux/WSL host use the CLIs instead. Run `mrag-gui` from the Linux venv, not the
+  Windows `.venv`.
 
 ### Option C — pip extras (fine-grained)
 
@@ -131,23 +153,31 @@ so `run`/`worker` will report exactly which backend/extra is missing.
 
 ```bash
 # from the repository root
-cp multimodal_rag_core/.env.example .env         # compose reads keys from here
-# REQUIRED for the bundled Postgres: set a strong value (there is no default)
+cp .env.example .env         # compose reads keys from here
+# REQUIRED for the bundled Postgres: use the password Postgres should expect
+# (or an existing server's password); there is no default.
 # POSTGRES_PASSWORD=...   # also set PGADMIN_PASSWORD if you use --profile admin
-MRAG_EXTRAS=parsing docker compose build app      # default image (static ffmpeg)
-MRAG_EXTRAS=all     docker compose build app      # full ML image (large)
+dc() { docker compose -f docker/multi-modal-rag/docker-compose.yml --env-file .env "$@"; }
+MRAG_EXTRAS=parsing dc build app                  # default image (static ffmpeg)
+MRAG_EXTRAS=all     dc build app                  # full ML image (large)
 
 # document-only, no ffmpeg, smallest image:
-MRAG_TARGET=runtime-slim MRAG_EXTRAS=parsing docker compose build app
+MRAG_TARGET=runtime-slim MRAG_EXTRAS=parsing dc build app
 
-docker compose run --rm app scan                 # enqueue ./data/inbox
-docker compose up -d app                         # watch + process
+dc run --rm app scan                              # enqueue ./data/inbox
+dc up -d app                                      # watch + process
 ```
+
+Or use the `make app-build` / `make app-up` wrappers, which pass the compose file and
+root `.env` automatically.
 
 The default image ships a **static ffmpeg** (single binary) and runs as a non-root user.
 Measured sizes: `runtime-slim` **328 MB** → static ffmpeg **525 MB** → apt ffmpeg **955 MB**.
 All state lives under the mounted `./data` volume (`state.db`, `inbox/`, `processed/`,
-`lancedb_lakehouse/`, ...). For doc-only mode, `docker compose up -d postgres` first.
+`lancedb_lakehouse/`, ...). The `app` image runs the headless ingestion worker/CLI
+(`mrag-ingest run`); it does not expose an HTTP API or the desktop GUI. LanceDB is
+the default storage engine inside the container; set `ACTIVE_DB_ENGINE=POSTGRES` in
+`.env` and run `make pg-up` (or compose `up -d postgres`) only if you want Postgres.
 If you want a small image but occasional video, use `runtime-slim` and bind-mount the host
 binary: `-v "$(which ffmpeg):/usr/local/bin/ffmpeg:ro"`.
 
@@ -161,8 +191,8 @@ in `VLM_API_KEY` + `LLM_API_KEY` for captions and cited answers. Key settings:
 
 | Setting | Purpose |
 | --- | --- |
-| `SYSTEM_MODE` | `DOC_ONLY_RAG` or `MULTI_MODAL_RAG` (content policy; suggests a default engine) |
-| `ACTIVE_DB_ENGINE` | storage engine; default from `SYSTEM_MODE`, override independently |
+| `SYSTEM_MODE` | `DOC_ONLY_RAG` or `MULTI_MODAL_RAG` (content policy, independent of storage) |
+| `ACTIVE_DB_ENGINE` | `LANCEDB` | storage engine; defaults to LanceDB for every mode; set `POSTGRES` to override |
 | `EMBEDDING_*` | embeddings purpose: provider, model, `EMBEDDINGS_API_KEY`, dimension |
 | `VLM_*` | vision purpose: provider, model, `VLM_API_KEY` |
 | `LLM_*` | text purpose: provider, model, `LLM_API_KEY` |
@@ -280,9 +310,10 @@ in `requirements.txt`, so after Option B you can just run it:
 
 ```bash
 mrag-gui                         # 3-pane window: ingest | chat | preview (+ cited LLM answer)
+python -m multimodal_rag         # same GUI (from src/ or after an editable install)
 # if you installed via extras instead: pip install -e ".[gui]"
-# optional Windows .exe (build on Windows):
-pip install -e ".[gui,build]" && python build_gui.py
+# optional Windows .exe (build on Windows, from the repository root):
+pip install -e ".[gui,build]" && python packaging/pyinstaller/build_gui.py
 ```
 
 > Automatic ingestion requires `mrag-ingest run` (or the Docker `app` service) to be running.
@@ -290,6 +321,11 @@ pip install -e ".[gui,build]" && python build_gui.py
 >
 > The chat input stays disabled until the embedding model and configured reranker have loaded
 > and warmed up, and while a search is running, so overlapping queries cannot start.
+>
+> If `.env` fails validation at startup (for example `ACTIVE_DB_ENGINE=POSTGRES` without a
+> valid `POSTGRES_PASSWORD`), the GUI still opens and shows the error in chat. Fix it in
+> **Settings** or `.env`; the backend starts automatically once the settings are valid.
+> CLI commands still reject invalid settings immediately.
 
 Pipeline handlers are wired in `multimodal_rag/pipeline/registry.py`
 (`document`, `audio`, `video`).
@@ -326,17 +362,18 @@ Practical notes:
 ## Tests
 
 The core suite uses stdlib `unittest` and needs no database, model or GUI
-runtime. From `multimodal_rag_core/`:
+runtime. From the repository root (after an editable install, or with `PYTHONPATH=src`):
 
 ```bash
-python -m unittest discover -s tests -v
+PYTHONPATH=src python -m unittest discover -s tests -v
 uvx ruff check tests
 ```
 
 It covers RRF/context/chunking helpers, storage predicates, queue contention,
 worker file moves and path-rewrite failures, db-copy safety checks, and startup
-directory handling. Real Postgres/LanceDB, model and GUI integration tests are
-still not part of the default suite.
+directory handling. A keyword-only LanceDB ingestion smoke test runs when
+`lancedb`/`pyarrow` are installed and is skipped otherwise; real Postgres,
+model and GUI integration tests are still not part of the default suite.
 
 ## Platform support
 
@@ -351,7 +388,7 @@ still not part of the default suite.
 | Core + APIs + Postgres backend | expected | expected | yes | expected |
 | Audio/video (ffmpeg) | expected | expected | yes | expected |
 | LanceDB (multimodal) | AVX2 required | AVX2 required | yes (AVX2) | AVX2 required |
-| Desktop GUI (`PySide6-Essentials`) | expected | expected | yes | no (no display) |
+| Desktop GUI (`PySide6-Essentials`) | expected | expected | yes | expected (needs WSLg) |
 
 Notes and caveats:
 

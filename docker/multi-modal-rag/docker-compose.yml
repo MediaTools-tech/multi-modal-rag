@@ -7,14 +7,14 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD (non-default) in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-rag_db}
     ports:
       # Localhost-only by default; override POSTGRES_BIND to expose deliberately.
       - "${POSTGRES_BIND:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./docker/init-pgvector.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+      - ./init-pgvector.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-rag_db}"]
       interval: 5s
@@ -23,7 +23,8 @@ services:
 
   app:
     build:
-      context: ./multimodal_rag_core
+      context: ../..
+      dockerfile: docker/multi-modal-rag/Dockerfile
       # runtime = with static ffmpeg; runtime-slim = document-only (no ffmpeg)
       target: ${MRAG_TARGET:-runtime}
       args:
@@ -41,7 +42,7 @@ services:
     # in-container paths and endpoints that must differ from the host.
     # `required: false` keeps `docker compose up postgres` working with no .env.
     env_file:
-      - path: .env
+      - path: ../../.env
         required: false
     environment:
       MRAG_HOME: /data
@@ -59,17 +60,18 @@ services:
       # a few hundred MB; later runs reuse them).
       HF_HOME: /data/hf_cache
       SYSTEM_MODE: ${SYSTEM_MODE:-MULTI_MODAL_RAG}
-      # Blank = default from SYSTEM_MODE; set POSTGRES/LANCEDB to override.
-      ACTIVE_DB_ENGINE: ${ACTIVE_DB_ENGINE:-}
+      # LanceDB is the default for both content policies; set POSTGRES to override.
+      ACTIVE_DB_ENGINE: ${ACTIVE_DB_ENGINE:-LANCEDB}
       # Do NOT set POSTGRES_URL here: the `environment` block outranks env_file,
       # so it would silently discard a managed-DB/TLS URL from .env. Only point
       # the component-built DSN at the compose service; POSTGRES_URL wins when set.
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
     volumes:
-      - ./data:/data
+      - ../../data:/data
     # Default command is `run` (watch inbox + process). Override for one-offs:
-    #   docker compose run --rm app add /data/inbox/foo.mp4
+    #   docker compose -f docker/multi-modal-rag/docker-compose.yml --env-file .env \
+    #     run --rm app add /data/inbox/foo.mp4
     command: ["run"]
 
   pgadmin:

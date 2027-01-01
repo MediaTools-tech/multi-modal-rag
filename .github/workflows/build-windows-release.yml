@@ -28,26 +28,25 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: multimodal_rag_core/requirements.txt
+          cache-dependency-path: requirements.txt
 
       - name: Install dependencies
-        working-directory: multimodal_rag_core
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+          pip install -e . --no-deps
           pip install pyinstaller
           # mrag-gui.spec calls get_package_paths("torchvision") unguarded, so it
           # must be present or the spec evaluation fails.
           pip install torchvision
 
       - name: Build (PyInstaller onedir)
-        working-directory: multimodal_rag_core
-        run: python build_gui.py
+        run: python packaging/pyinstaller/build_gui.py
 
       - name: Verify build output
         shell: pwsh
         run: |
-          if (-not (Test-Path "multimodal_rag_core\dist\MultiModalRAG\MultiModalRAG.exe")) {
+          if (-not (Test-Path "dist\MultiModalRAG\MultiModalRAG.exe")) {
             throw "Build did not produce MultiModalRAG.exe"
           }
 
@@ -55,7 +54,7 @@ jobs:
         shell: pwsh
         # tar ships on windows-latest and avoids Compress-Archive's large-archive limits.
         run: |
-          tar -a -c -f MultiModalRAG.zip -C multimodal_rag_core\dist MultiModalRAG
+          tar -a -c -f MultiModalRAG.zip -C dist MultiModalRAG
 
       - name: SHA-256 checksum
         shell: pwsh

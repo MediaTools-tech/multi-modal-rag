@@ -152,10 +152,7 @@ class GuiTheme(str, Enum):
     DAYLIGHT = "Daylight"
 
 
-MODE_TO_ENGINE = {
-    SystemMode.DOC_ONLY_RAG: DBEngine.POSTGRES,
-    SystemMode.MULTI_MODAL_RAG: DBEngine.LANCEDB,
-}
+DEFAULT_DB_ENGINE = DBEngine.LANCEDB
 
 KNOWN_EMBEDDING_DIMS: dict[str, set[int]] = {
     "BAAI/bge-small-en-v1.5": {384},
@@ -361,8 +358,8 @@ class Settings(BaseSettings):
     OLLAMA_BASE_URL: str = "http://localhost:11434"
 
     # Embeddings
-    EMBEDDING_PROVIDER: EmbeddingProvider = EmbeddingProvider.GOOGLE
-    EMBEDDING_MODEL: str = "models/gemini-embedding-001"
+    EMBEDDING_PROVIDER: EmbeddingProvider = EmbeddingProvider.LOCAL
+    EMBEDDING_MODEL: str = "BAAI/bge-base-en-v1.5"
     EMBEDDINGS_API_KEY: str = ""
     EMBEDDING_BASE_URL: str = ""
     EMBEDDING_DIMENSION: int = 768
@@ -380,13 +377,13 @@ class Settings(BaseSettings):
     VLM_API_KEY: str = ""
     VLM_BASE_URL: str = ""
     VLM_FALLBACK_PROVIDER: VLMProvider = VLMProvider.OLLAMA
-    VLM_FALLBACK_MODEL: str = "qwen2-vl:7b"
+    VLM_FALLBACK_MODEL: str = "qwen3.5:4b"
     VLM_CPU_FALLBACK_MODEL: str = "HuggingFaceTB/SmolVLM-256M-Instruct"
     VLM_ENABLE_LOCAL_FALLBACK: bool = True
     VLM_ALLOW_CPU_FALLBACK: bool = False
     # Default model when VLM_PROVIDER=LOCAL and VLM_MODEL is blank.
-    # Must be pulled in Ollama first: `ollama pull qwen2-vl:7b`.
-    VLM_LOCAL_MODEL: str = "qwen2-vl:7b"
+    # Must be pulled in Ollama first: `ollama pull qwen3.5:4b`.
+    VLM_LOCAL_MODEL: str = "qwen3.5:4b"
     VLM_INPUT_COST_PER_1M: float = 0.0
     VLM_OUTPUT_COST_PER_1M: float = 0.0
 
@@ -396,8 +393,8 @@ class Settings(BaseSettings):
     LLM_API_KEY: str = ""
     LLM_BASE_URL: str = ""
     # Default model when LLM_PROVIDER=LOCAL and LLM_MODEL is blank.
-    # Must be pulled in Ollama first: `ollama pull llama3.1:8b`.
-    LLM_LOCAL_MODEL: str = "llama3.1:8b"
+    # Must be pulled in Ollama first: `ollama pull granite4.2:3b`.
+    LLM_LOCAL_MODEL: str = "granite4.2:3b"
     LLM_INPUT_COST_PER_1M: float = 0.0
     LLM_OUTPUT_COST_PER_1M: float = 0.0
     # Sampling temperature for synthesized RAG answers (cited QA over retrieved
@@ -779,40 +776,39 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _resolve_engine(self) -> "Settings":
-        # SYSTEM_MODE is a content-policy preset that only suggests a default engine.
-        # ACTIVE_DB_ENGINE is authoritative if set explicitly: the two are orthogonal
-        # (e.g. multimodal content stored in Postgres, or documents in LanceDB).
-        default_engine = MODE_TO_ENGINE[self.SYSTEM_MODE]
+        # SYSTEM_MODE controls content policy only. Storage defaults to LanceDB
+        # (embedded, no server) for every mode; an explicit ACTIVE_DB_ENGINE wins.
         if self.ACTIVE_DB_ENGINE is None:
-            self.ACTIVE_DB_ENGINE = default_engine
-        elif self.ACTIVE_DB_ENGINE != default_engine:
+            self.ACTIVE_DB_ENGINE = DEFAULT_DB_ENGINE
+        elif self.ACTIVE_DB_ENGINE != DEFAULT_DB_ENGINE:
             logger.warning(
-                "ACTIVE_DB_ENGINE=%s overrides the default engine for %s (%s).",
+                "ACTIVE_DB_ENGINE=%s overrides the default engine (%s).",
                 self.ACTIVE_DB_ENGINE.value,
-                self.SYSTEM_MODE.value,
-                default_engine.value,
+                DEFAULT_DB_ENGINE.value,
             )
         return self
 
     @model_validator(mode="after")
     def _require_postgres_credentials(self) -> Settings:
-        """Refuse the historic postgres:password default when Postgres is active.
+        """Require a Postgres password only when Postgres is the active engine.
 
         LanceDB users are unaffected. A full POSTGRES_URL (managed DB, socket,
         or otherwise) carries its own credentials, so only component-built DSNs
-        need the local password.
+        need the local password. Any non-empty password is accepted: the app
+        connects to an existing Postgres server and must not reject credentials
+        that server actually uses. There is no insecure default in compose.
         """
         if self.ACTIVE_DB_ENGINE is not DBEngine.POSTGRES:
             return self
         if self.POSTGRES_URL.strip():
             return self
-        password = self.POSTGRES_PASSWORD.strip()
-        if not password or password == "password":
+        if not self.POSTGRES_PASSWORD.strip():
             raise ValueError(
-                "ACTIVE_DB_ENGINE=POSTGRES requires a non-default "
-                "POSTGRES_PASSWORD (or a full POSTGRES_URL). Set a strong "
-                "password in .env; the bundled compose file no longer accepts "
-                "'password'."
+                "Postgres is selected, but POSTGRES_PASSWORD is empty. "
+                "Enter the password for your Postgres server in Settings → "
+                "Postgres (or set a full POSTGRES_URL). If you use the bundled "
+                "Docker Compose file, use the same value as POSTGRES_PASSWORD "
+                "in .env."
             )
         return self
 

@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from multimodal_rag.config import get_settings
+from multimodal_rag.config import Settings, get_settings
 from multimodal_rag.gui.theme import get_palette
 
 
@@ -27,12 +27,15 @@ class IngestPanel(QWidget):
     file_selected = Signal(object)
     remove_file = Signal(object)
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, parent: QWidget | None = None, *, settings: Settings | None = None
+    ) -> None:
         super().__init__(parent)
         self._displayed: list = []
         self._last_sig: list = []
         self._stale_ids: set[int] = set()
-        self.palette = get_palette(get_settings().GUI_THEME.value)
+        resolved = settings or get_settings()
+        self.palette = get_palette(resolved.GUI_THEME.value)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(8)

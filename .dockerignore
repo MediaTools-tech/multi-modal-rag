@@ -5,6 +5,19 @@ data/
 *.db-wal
 *.db-shm
 
+# Repository files not needed in the image
+.git/
+.github/
+tests/
+docs/
+images/
+packaging/
+Makefile
+AGENTS.md
+README.md
+temp_local/
+.opencode/
+
 # Python artifacts
 __pycache__/
 *.py[cod]
@@ -20,4 +33,3 @@ venv/
 Thumbs.db
 .idea/
 .vscode/
-*.md
