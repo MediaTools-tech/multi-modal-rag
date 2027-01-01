@@ -42,10 +42,10 @@ ENUM_CHOICES = {
     "SUMMARY_FALLBACK_TO_LLM": ["true", "false"],
     "ACTIVE_DB_ENGINE": ["POSTGRES", "LANCEDB"],
     "EMBEDDING_PROVIDER": ["GOOGLE", "LOCAL", "NONE"],
-    "LLM_PROVIDER": ["DEEPSEEK", "GEMINI", "OPENAI", "ANTHROPIC", "XAI", "OLLAMA", "LOCAL"],
-    "VLM_PROVIDER": ["GEMINI", "DEEPSEEK", "OPENAI", "ANTHROPIC", "XAI", "OLLAMA", "NONE", "LOCAL"],
+    "LLM_PROVIDER": ["DEEPSEEK", "GEMINI", "OPENAI", "ANTHROPIC", "XAI", "OLLAMA"],
+    "VLM_PROVIDER": ["GEMINI", "DEEPSEEK", "OPENAI", "ANTHROPIC", "XAI", "OLLAMA", "NONE"],
     "VLM_FALLBACK_PROVIDER": [
-        "GEMINI", "OLLAMA", "NONE", "LOCAL", "OPENAI", "ANTHROPIC", "XAI", "DEEPSEEK"
+        "GEMINI", "OLLAMA", "NONE", "OPENAI", "ANTHROPIC", "XAI", "DEEPSEEK"
     ],
     "LANCEDB_INDEX_TYPE": ["IVF_FLAT", "IVF_PQ", "FLAT"],
     "RERANKER_PROVIDER": ["LOCAL", "NONE"],
@@ -89,14 +89,14 @@ SECTIONS: list[tuple[str, list[str]]] = [
         "Text LLM",
         [
             "LLM_PROVIDER", "LLM_MODEL", "LLM_API_KEY", "LLM_BASE_URL",
-            "LLM_LOCAL_MODEL", "LLM_TEMPERATURE", "LLM_INPUT_COST_PER_1M", "LLM_OUTPUT_COST_PER_1M",
+            "LLM_TEMPERATURE", "LLM_INPUT_COST_PER_1M", "LLM_OUTPUT_COST_PER_1M",
         ],
     ),
     (
         "Vision (VLM)",
         [
             "VLM_PROVIDER", "VLM_MODEL", "VLM_API_KEY", "VLM_BASE_URL",
-            "VLM_LOCAL_MODEL", "VLM_FALLBACK_PROVIDER", "VLM_FALLBACK_MODEL",
+            "VLM_FALLBACK_PROVIDER", "VLM_FALLBACK_MODEL",
             "VLM_CPU_FALLBACK_MODEL", "VLM_ENABLE_LOCAL_FALLBACK",
             "VLM_ALLOW_CPU_FALLBACK", "VLM_BATCH_SIZE", "VLM_MAX_RPM",
             "VLM_MAX_RPD", "VLM_RETRY_MAX", "VLM_BACKOFF_BASE",
@@ -160,21 +160,19 @@ MODEL_PRESETS: dict[str, dict[str, list[str]]] = {
     },
     "LLM_MODEL": {
         "DEEPSEEK": ["deepseek-chat", "deepseek-reasoner", "deepseek-flash"],
-        "GEMINI": ["gemini-3.8-flash", "gemini-2.5-flash"],
+        "GEMINI": ["gemini-3.8-flash", "gemini-3.5-flash-lite"],
         "OPENAI": ["gpt-4o-mini", "gpt-4o"],
         "ANTHROPIC": ["claude-3-5-sonnet-latest", "claude-3-5-haiku-latest"],
         "XAI": ["grok-3-mini", "grok-3"],
         "OLLAMA": ["granite4.2:3b", "qwen3.5:4b"],
-        "LOCAL": ["granite4.2:3b", "qwen3.5:4b"],
     },
     "VLM_MODEL": {
-        "GEMINI": ["gemini-3.8-flash", "gemini-2.5-flash"],
+        "GEMINI": ["gemini-3.8-flash", "gemini-3.5-flash-lite"],
         "DEEPSEEK": ["deepseek-flash"],
         "OPENAI": ["gpt-4o-mini", "gpt-4o"],
         "ANTHROPIC": ["claude-3-5-sonnet-latest"],
         "XAI": ["grok-3-mini"],
         "OLLAMA": ["qwen3.5:4b", "qwen3-vl:4b", "qwen3-vl:8b"],
-        "LOCAL": ["qwen3.5:4b", "qwen3-vl:4b", "qwen3-vl:8b"],
         "NONE": [],
     },
 }
@@ -192,19 +190,17 @@ class _SteadyCombo(QComboBox):
 
     Rolling the wheel anywhere over the settings form — including over a
     dropdown — must scroll the page, never change a value (an accidental
-    roll once silently flipped VLM_PROVIDER to LOCAL). Wheel events are
-    therefore always ignored here; values change only by clicking the
-    dropdown arrow and picking an entry (or typing, for editable combos).
+    roll once silently flipped VLM_PROVIDER to an unintended provider). Wheel
+    events are therefore always ignored here; values change only by clicking
+    the dropdown arrow and picking an entry (or typing, for editable combos).
     Ignored events propagate to the scroll area so the form scrolls.
     """
 
     def wheelEvent(self, event) -> None:  # noqa: N802
         event.ignore()
 
-#: Fixed preset lists (no provider dependency) for the local-model fields.
+#: Fixed preset lists (no provider dependency) for the fallback/runtime fields.
 STATIC_MODEL_LISTS = {
-    "LLM_LOCAL_MODEL": ["granite4.2:3b", "qwen3.5:4b"],
-    "VLM_LOCAL_MODEL": ["qwen3.5:4b", "qwen3-vl:4b", "qwen3-vl:8b"],
     "VLM_FALLBACK_MODEL": ["qwen3.5:4b", "qwen3-vl:4b", "qwen3-vl:8b"],
     "RERANKER_MODEL": [
         "cross-encoder/ms-marco-MiniLM-L-6-v2",

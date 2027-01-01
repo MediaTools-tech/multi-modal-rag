@@ -780,7 +780,7 @@ def _llm_client(settings: Settings, tracker: TokenTracker):
             settings, tracker, api_key=role.api_key, model=role.model,
             base_url=role.base_url, purpose="llm",
         )
-    if role.provider in ("OLLAMA", "LOCAL"):
+    if role.provider == "OLLAMA":
         return OllamaClient(settings, role.model, tracker, base_url=role.base_url)
     return None
 
@@ -822,7 +822,7 @@ def build_vlm_describer(settings: Settings, tracker: TokenTracker):
             settings, tracker, api_key=role.api_key, model=role.model,
             base_url=role.base_url or "https://api.deepseek.com", purpose="vlm",
         )
-    elif role.provider in ("OLLAMA", "LOCAL"):
+    elif role.provider == "OLLAMA":
         primary = OllamaClient(settings, role.model, tracker, base_url=role.base_url)
     if primary is None:
         return None

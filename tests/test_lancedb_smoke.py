@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from multimodal_rag.config import Settings
+from multimodal_rag.database.lancedb_provider import LanceDBProvider
 from multimodal_rag.ingestion.queue import IngestQueue
 from multimodal_rag.ingestion.state import PROCESSED, StateStore
 from multimodal_rag.ingestion.worker import IngestionWorker
@@ -86,6 +87,38 @@ class KeywordOnlyLanceDBTests(unittest.TestCase):
         results = context.repository.search_lexical("invoice 1234567", top_k=5)
         self.assertTrue(results)
         self.assertEqual(results[0].record.filename, "sample.txt")
+
+    def test_clear_rebuilds_uninitialized_provider_after_dimension_mismatch(self) -> None:
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        lancedb_dir = str(root / "lancedb")
+
+        old_settings = Settings(
+            _env_file=None,
+            ACTIVE_DB_ENGINE="LANCEDB",
+            EMBEDDING_PROVIDER="NONE",
+            EMBEDDING_DIMENSION=768,
+            LANCEDB_DIR=lancedb_dir,
+        )
+        old_provider = LanceDBProvider(old_settings)
+        old_provider.initialize()
+        old_provider.close()
+
+        new_settings = Settings(
+            _env_file=None,
+            ACTIVE_DB_ENGINE="LANCEDB",
+            EMBEDDING_PROVIDER="LOCAL",
+            EMBEDDING_MODEL="sentence-transformers/all-MiniLM-L6-v2",
+            EMBEDDING_DIMENSION=384,
+            LANCEDB_DIR=lancedb_dir,
+        )
+        fresh_provider = LanceDBProvider(new_settings)
+        self.addCleanup(fresh_provider.close)
+        removed = fresh_provider.clear()
+        self.assertEqual(removed, 0)
+        self.assertEqual(fresh_provider._read_vector_dim(), 384)
+        self.assertEqual(fresh_provider.get_stats()["total_records"], 0)
 
 
 if __name__ == "__main__":

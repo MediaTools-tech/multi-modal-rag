@@ -165,7 +165,7 @@ def _make_image_handler(context: PipelineContext) -> Handler:
         if not chunks and context.vlm is None:
             return (
                 f"no content extracted from {path.name}: no VLM configured "
-                "(set VLM_PROVIDER to GEMINI/OPENAI/ANTHROPIC/XAI + VLM_API_KEY, or OLLAMA/LOCAL)"
+                "(set VLM_PROVIDER to GEMINI/OPENAI/ANTHROPIC/XAI + VLM_API_KEY, or OLLAMA)"
                 " and no OCR text found"
             )
         return _index_chunks(context, path, record, chunks, "image")

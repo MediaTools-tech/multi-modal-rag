@@ -61,7 +61,6 @@ class LLMProvider(str, Enum):
     DEEPSEEK = "DEEPSEEK"
     GEMINI = "GEMINI"
     OLLAMA = "OLLAMA"
-    LOCAL = "LOCAL"
     OPENAI = "OPENAI"
     ANTHROPIC = "ANTHROPIC"
     XAI = "XAI"
@@ -71,7 +70,6 @@ class VLMProvider(str, Enum):
     GEMINI = "GEMINI"
     OLLAMA = "OLLAMA"
     NONE = "NONE"
-    LOCAL = "LOCAL"
     OPENAI = "OPENAI"
     ANTHROPIC = "ANTHROPIC"
     XAI = "XAI"
@@ -381,8 +379,8 @@ class Settings(BaseSettings):
     VLM_CPU_FALLBACK_MODEL: str = "HuggingFaceTB/SmolVLM-256M-Instruct"
     VLM_ENABLE_LOCAL_FALLBACK: bool = True
     VLM_ALLOW_CPU_FALLBACK: bool = False
-    # Default model when VLM_PROVIDER=LOCAL and VLM_MODEL is blank.
-    # Must be pulled in Ollama first: `ollama pull qwen3.5:4b`.
+    # Legacy fallback used when VLM_PROVIDER=OLLAMA and VLM_MODEL is blank.
+    # Kept for existing .env compatibility; pull it in Ollama first.
     VLM_LOCAL_MODEL: str = "qwen3.5:4b"
     VLM_INPUT_COST_PER_1M: float = 0.0
     VLM_OUTPUT_COST_PER_1M: float = 0.0
@@ -392,8 +390,8 @@ class Settings(BaseSettings):
     LLM_MODEL: str | None = None
     LLM_API_KEY: str = ""
     LLM_BASE_URL: str = ""
-    # Default model when LLM_PROVIDER=LOCAL and LLM_MODEL is blank.
-    # Must be pulled in Ollama first: `ollama pull granite4.2:3b`.
+    # Legacy fallback used when LLM_PROVIDER=OLLAMA and LLM_MODEL is blank.
+    # Kept for existing .env compatibility; pull it in Ollama first.
     LLM_LOCAL_MODEL: str = "granite4.2:3b"
     LLM_INPUT_COST_PER_1M: float = 0.0
     LLM_OUTPUT_COST_PER_1M: float = 0.0
@@ -439,7 +437,7 @@ class Settings(BaseSettings):
     # oversized passage can never push the question/instructions out of the
     # model window.
     ANSWER_MAX_CONTEXT_CHARS: int = 24000
-    SEARCH_MODE: SearchMode = SearchMode.HYBRID
+    SEARCH_MODE: SearchMode = SearchMode.AUTO
     # LOCAL = edit-distance correction against indexed vocabulary (default, free).
     # LLM = one text-LLM query rewrite per search; OFF disables correction.
     TYPO_CORRECTION: TypoCorrectionMode = TypoCorrectionMode.LOCAL
@@ -596,11 +594,28 @@ class Settings(BaseSettings):
         return value
 
     @field_validator(
+        "VLM_PROVIDER",
+        "LLM_PROVIDER",
+        "VLM_FALLBACK_PROVIDER",
+        "TEXT_LLM_PROVIDER",
+        "VISION_LLM_PROVIDER",
+        mode="before",
+    )
+    @classmethod
+    def _legacy_local_provider_is_ollama(cls, value):
+        # LOCAL was a duplicate alias for OLLAMA. Normalize old .env files so
+        # they keep working while the UI only exposes OLLAMA.
+        if isinstance(value, str) and value.strip().upper() == "LOCAL":
+            return "OLLAMA"
+        return value
+
+    @field_validator(
         "SYSTEM_MODE",
         "ACTIVE_DB_ENGINE",
         "EMBEDDING_PROVIDER",
         "VLM_PROVIDER",
         "LLM_PROVIDER",
+        "VLM_FALLBACK_PROVIDER",
         "RERANKER_PROVIDER",
         "TEXT_LLM_PROVIDER",
         "VISION_LLM_PROVIDER",
@@ -939,19 +954,11 @@ class Settings(BaseSettings):
     @property
     def vlm_role(self) -> RoleSettings:
         provider = (self.VLM_PROVIDER or self.VISION_LLM_PROVIDER).value
-        if provider == "LOCAL":
-            # All-local indicator: runs on the local Ollama runner, no API key.
-            return RoleSettings(
-                purpose="vlm",
-                provider=provider,
-                model=self.VLM_MODEL or self.VLM_LOCAL_MODEL,
-                api_key="",
-                base_url=self.VLM_BASE_URL or self.OLLAMA_BASE_URL,
-            )
         model = self.VLM_MODEL or self.VISION_LLM_MODEL
         if provider == "GEMINI":
             base_url = self.VLM_BASE_URL or self.GOOGLE_BASE_URL
         elif provider == "OLLAMA":
+            model = self.VLM_MODEL or self.VLM_LOCAL_MODEL
             base_url = self.VLM_BASE_URL or self.OLLAMA_BASE_URL
         elif provider in ("OPENAI", "ANTHROPIC", "XAI"):
             default_model, default_url = self._vendor_default(provider)
@@ -973,15 +980,6 @@ class Settings(BaseSettings):
     @property
     def llm_role(self) -> RoleSettings:
         provider = (self.LLM_PROVIDER or self.TEXT_LLM_PROVIDER).value
-        if provider == "LOCAL":
-            # All-local indicator: runs on the local Ollama runner, no API key.
-            return RoleSettings(
-                purpose="llm",
-                provider=provider,
-                model=self.LLM_MODEL or self.LLM_LOCAL_MODEL,
-                api_key="",
-                base_url=self.LLM_BASE_URL or self.OLLAMA_BASE_URL,
-            )
         if provider == "GEMINI":
             # Use a Gemini model even if a leftover non-Gemini model name is configured.
             if self.LLM_MODEL and "gemini" in self.LLM_MODEL.lower():
@@ -993,6 +991,8 @@ class Settings(BaseSettings):
         elif provider in ("OPENAI", "ANTHROPIC", "XAI"):
             default_model, _ = self._vendor_default(provider)
             model = self.LLM_MODEL or default_model
+        elif provider == "OLLAMA":
+            model = self.LLM_MODEL or self.LLM_LOCAL_MODEL
         else:
             model = self.LLM_MODEL or self.TEXT_LLM_MODEL
         if provider == "DEEPSEEK":

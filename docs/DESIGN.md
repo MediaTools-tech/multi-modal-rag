@@ -306,9 +306,10 @@ calibration. Higher `k` flattens the influence of rank position.
 
 ### 5.4 Optional cross-encoder re-ranker
 `search/reranker.py` lazily loads a **`cross-encoder/ms-marco-MiniLM-L-6-v2`** (~80 MB) —
-small enough for CPU. It scores only the top `rerank_top_n` fused candidates, is cached
-per process, and **falls back to the unchanged list** if the model can't load. It is opt-in
-(`RERANKER_PROVIDER=LOCAL`, `RERANKER_ALLOW_CPU=true`). Scores are the model's own sigmoid
+small enough for CPU. In `chunk` mode it reranks a wider vector candidate pool
+(`max(top_k * 5, RERANKER_TOP_N)`) down to `top_k`; in `hybrid` mode it reranks the fused
+shortlist. It is cached per process and **falls back to the unchanged vector/RRF order** if
+the model can't load. It is opt-in (`RERANKER_PROVIDER=LOCAL`, `RERANKER_ALLOW_CPU=true`). Scores are the model's own sigmoid
 probabilities, exposed as-is (no min-max normalization, which used to force the best hit to
 100% and collapse every other hit to 0%); the GUI lists passages the answer cited *first*, so
 an uncalibrated top hit cannot push an unrelated source to the top of the display.

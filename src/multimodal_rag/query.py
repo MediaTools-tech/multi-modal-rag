@@ -18,6 +18,14 @@ from multimodal_rag.utils.token_tracker import TokenTracker
 logger = logging.getLogger("mrag-query")
 
 
+def _make_reranker(settings) -> CrossEncoderReranker:
+    return CrossEncoderReranker(
+        model_name=settings.RERANKER_MODEL,
+        device=settings.device,
+        top_n=settings.RERANKER_TOP_N,
+    )
+
+
 def _run_search(
     settings,
     repo,
@@ -37,22 +45,19 @@ def _run_search(
         )
     query_vector = embedder.embed_query(query)
     if mode == SearchMode.CHUNK.value:
+        candidate_k = max(top_k * 5, settings.RERANKER_TOP_N) if rerank else top_k
         results = repo.search(
-            query_vector, top_k=top_k, record_types=["chunk"], folder_prefix=folder
+            query_vector, top_k=candidate_k, record_types=["chunk"], folder_prefix=folder
         )
+        if rerank and results:
+            results = _make_reranker(settings).rerank(query, results, top_k)
         return results, []
     if mode == SearchMode.SUMMARY.value:
         results = repo.search(
             query_vector, top_k=top_k, record_types=["summary"], folder_prefix=folder
         )
         return results, []
-    reranker = None
-    if rerank:
-        reranker = CrossEncoderReranker(
-            model_name=settings.RERANKER_MODEL,
-            device=settings.device,
-            top_n=settings.RERANKER_TOP_N,
-        )
+    reranker = _make_reranker(settings) if rerank else None
     return hybrid_search(
         repo,
         query,
@@ -100,7 +105,7 @@ def _run_auto_search(
             SearchMode.KEYWORD.value,
         )
     results, groups = _run_search(
-        settings, repo, embedder, query, SearchMode.CHUNK.value, top_k, folder, False
+        settings, repo, embedder, query, SearchMode.CHUNK.value, top_k, folder, rerank
     )
     if results:
         return results, groups, SearchMode.CHUNK.value

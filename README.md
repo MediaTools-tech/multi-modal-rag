@@ -269,10 +269,10 @@ mrag-query -i                    # interactive REPL
 
 | Mode | What it searches | Reranked? | When to use |
 | --- | --- | --- | --- |
-| `auto` | chunk first; falls back to hybrid when retrieval is empty or the LLM answer abstains (keyword when no embedder) | chunk pass: no; hybrid fallback: yes | cheap fast path with a safety net; chat shows which mode answered |
-| `hybrid` (default) | chunk + summary vectors + keyword search, fused with RRF | yes (cross-encoder) | best recall; answers cite the fused top hits |
+| `auto` (default) | chunk first; falls back to hybrid when retrieval is empty or the LLM answer abstains (keyword when no embedder) | chunk pass: yes; hybrid fallback: yes | cheap fast path with a safety net; chat shows which mode answered |
+| `hybrid` | chunk + summary vectors + keyword search, fused with RRF | yes (cross-encoder) | best recall; answers cite the fused top hits |
 | `summary` | file-level summary vectors only | no | "which files are about X?" |
-| `chunk` | passage-level chunk vectors only (pure semantic search) | no | fastest; literal passage lookup |
+| `chunk` | passage-level chunk vectors only (semantic search) | yes (cross-encoder when enabled) | fast literal passage lookup; use `--no-rerank` or `RERANKER_PROVIDER=NONE` for pure vector speed |
 | `keyword` | full-text/BM25 over chunks only; no query embedding | no | exact terms, names, codes; optional corpus/synonym expansion |
 
 When `KEYWORD_EXPANSION` is unset, keyword-only and no-embedding searches default to `CORPUS`.

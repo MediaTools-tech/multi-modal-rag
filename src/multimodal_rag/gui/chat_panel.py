@@ -119,7 +119,7 @@ class ChatPanel(QWidget):
             "retry once with hybrid (provenance shown with the answer).\n"
             "hybrid: chunks + summaries + keywords, fused and reranked (best recall).\n"
             "summary: one file-level match per file (which files are about this?).\n"
-            "chunk: pure vector search over passages, no keywords (fast, literal).\n"
+            "chunk: passage vector search, no keywords (fast, literal; reranked when enabled).\n"
             "keyword: full-text/BM25 only; no query embedding or reranker. "
             "Optional corpus/synonym expansion (defaults to corpus when unset)."
         )

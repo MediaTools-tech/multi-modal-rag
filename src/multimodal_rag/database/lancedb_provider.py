@@ -748,14 +748,43 @@ class LanceDBProvider(DocumentRepository):
         return updated
 
     def clear(self) -> int:
-        """Drop and recreate the table (full reset)."""
-        total = self.get_stats().get("total_records", 0)
+        """Drop and recreate the table (full reset).
+
+        Must work even when this provider was never initialized successfully
+        (for example after a dimension-mismatch guard) or was closed, so the
+        reset path can rebuild the table at the new dimension.
+        """
+        total = 0
+        if self._conn is None:
+            try:
+                import lancedb
+            except ImportError as exc:
+                raise RuntimeError(
+                    "LanceDB is not installed. Install it with `pip install lancedb pyarrow` "
+                    "or set ACTIVE_DB_ENGINE=POSTGRES."
+                ) from exc
+            self.db_path.mkdir(parents=True, exist_ok=True)
+            self._conn = lancedb.connect(str(self.db_path))
+        if self.table_name in self._conn.table_names():
+            try:
+                table = (
+                    self._table
+                    if self._table is not None
+                    else self._conn.open_table(self.table_name)
+                )
+                total = int(table.count_rows())
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "Could not count LanceDB rows before clear (%s); continuing reset",
+                    exc,
+                )
         with self._write_lock:
             if self.table_name in self._conn.table_names():
                 self._conn.drop_table(self.table_name)
-        self.initialize()
+        self._table = None
         self._vocab_cache = None
-        return int(total)
+        self.initialize()
+        return total
 
     def get_stats(self) -> dict[str, int]:
         frame = self._table.to_pandas()

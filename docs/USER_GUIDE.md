@@ -288,7 +288,7 @@ The most important settings:
 | `SYSTEM_MODE` | `MULTI_MODAL_RAG` | content policy: `DOC_ONLY_RAG` = documents+images (audio/video skipped), `MULTI_MODAL_RAG` = + audio/video |
 | `ACTIVE_DB_ENGINE` | `LANCEDB` | storage engine; default for every `SYSTEM_MODE`, set `POSTGRES` to override |
 | `MRAG_HOME` | `~/.multimodal_rag` (or cwd if `.env` present) | app root for `.env`, `data/`, `state.db` |
-| `SEARCH_MODE` | `hybrid` | `auto` / `chunk` / `summary` / `hybrid` / `keyword` |
+| `SEARCH_MODE` | `auto` | `auto` / `chunk` / `summary` / `hybrid` / `keyword` |
 | `SEARCH_TOP_K` | `10` (`.env.example` uses `5`) | passages retrieved before reranking/answer generation |
 | `ANSWER_TOP_K` | `3` | passages sent to the answer LLM; `0` = all retrieved |
 | `ANSWER_MAX_CONTEXT_CHARS` | `24000` | hard character budget for the fenced answer context; lowest-ranked sources are dropped/truncated to fit |
@@ -465,7 +465,7 @@ mrag-ingest backfill-embeddings
 
 ### 7.3 Search (`mrag-query`)
 ```bash
-mrag-query "the story about a man who owns a mansion"     # hybrid search (default)
+mrag-query "the story about a man who owns a mansion"     # auto search (default)
 mrag-query "mansion" --mode summary -k 5                   # file-level only
 mrag-query "invoice 4831" --mode keyword                   # no query embedding
 mrag-query "mansion" --answer                              # + LLM answer with [n] citations
@@ -478,7 +478,7 @@ Flags: `--mode {auto,chunk,summary,hybrid,keyword}`, `-k/--top-k`, `--folder`, `
 `--json`, `--rerank/--no-rerank`, `-i/--interactive`. Defaults come from your `.env`
 (`SEARCH_MODE`, `SEARCH_TOP_K`, reranker settings).
 
-`keyword` mode never embeds the query and never runs the cross-encoder. When `KEYWORD_EXPANSION`
+`chunk` mode runs the cross-encoder over a wider passage candidate pool when reranking is enabled; use `--no-rerank` or `RERANKER_PROVIDER=NONE` for raw vector order. `keyword` mode never embeds the query and never runs the cross-encoder. When `KEYWORD_EXPANSION`
 is unset, keyword-only and no-embedding searches default to `CORPUS`. Set `OFF` to keep the query
 literal, which is usually best for exact names and codes. `CORPUS` adds related terms learned from
 the top lexical hits (for example furniture near chair); `SYNONYMS` adds generic synonyms from the
