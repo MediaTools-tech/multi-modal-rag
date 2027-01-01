@@ -1,4 +1,4 @@
-"""Entry point used by PyInstaller to build the Windows GUI executable."""
+"""Entry point used by PyInstaller to build the desktop GUI executable."""
 
 import sys
 

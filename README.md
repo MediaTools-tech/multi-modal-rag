@@ -17,8 +17,8 @@ cross-encoder re-ranker.
 
 ## Requirements & constraints (read first)
 
-- **Python >= 3.11** (3.12 recommended) — not required for the Windows executable; required for
-  the pip and Docker options.
+- **Python >= 3.11** (3.12 recommended) — not required for the packaged Windows/Linux desktop
+  builds; required for the pip and Docker options.
 - **AVX2 CPU required for LanceDB — the default engine for both content policies.** Older CPUs may
   lack AVX2 support. Without AVX2, `pylance` aborts with `Illegal instruction` (a native crash,
   not a catchable Python error).
@@ -43,17 +43,23 @@ cross-encoder re-ranker.
 - **`ffmpeg` is optional** — needed only to extract the audio track from **video** files. The
   desktop app offers to download a static ffmpeg on first launch; otherwise install it on
   `PATH`. Documents and audio-only files work without it.
-- **Disk space:** the portable Windows build is ~1.5 GB extracted; models add a few hundred MB.
-- **The Windows `.exe` is unsigned** → expect SmartScreen / antivirus warnings.
+- **Disk space:** the portable desktop builds are ~1.5 GB extracted; models add a few hundred MB.
+- **The Windows `.exe` is unsigned** → expect SmartScreen / antivirus warnings. The Linux binary
+  is also unsigned.
 - **CPU-first, no GPU required** (a GPU is auto-detected for local models if present).
 - **The desktop GUI needs a display** (Windows/macOS/X11/Wayland); use the CLIs on headless hosts.
 - **Keep `data/` on a local disk** — SQLite WAL + LanceDB dislike network / cloud-synced folders.
 - **VLC is optional**, used only for timestamped video playback from the GUI.
 
-## Quick start (Windows, recommended)
+## Quick start (Windows or Linux desktop release)
 
-1. Download the Windows release zip from GitHub Releases, extract it to a local folder such as
-   `C:\MultiModalRAG` (not OneDrive/network storage), and run `MultiModalRAG.exe`.
+1. Download a desktop release from GitHub Releases:
+   - **Windows x64:** `MultiModalRAG.zip` — extract to a local folder such as
+     `C:\MultiModalRAG` (not OneDrive/network storage) and run `MultiModalRAG.exe`.
+   - **Linux x64:** `MultiModalRAG-linux-x64.tar.gz` — extract it
+     (`tar -xzf MultiModalRAG-linux-x64.tar.gz`), install the Qt runtime libraries if needed
+     (see [Linux prerequisites](#linux--wsl2-system-prerequisites)), and run
+     `./MultiModalRAG/MultiModalRAG` from inside the extracted folder.
 2. Get a free key from [Google AI Studio](https://aistudio.google.com/app/apikey). The same key
    can be used for the vision and text roles.
 3. Open **Settings** and choose the CPU-friendly setup:
@@ -63,11 +69,12 @@ cross-encoder re-ranker.
    - `LLM_PROVIDER=GEMINI`, `LLM_API_KEY=<your key>`
    - `SYSTEM_MODE=MULTI_MODAL_RAG`, `ACTIVE_DB_ENGINE=LANCEDB`
 4. Click **Add Folder...** or drop files into the inbox, wait for `processed`, then ask a
-   question in the chat.
+   question in the chat. If ffmpeg is missing, accept the first-run prompt to download a static
+   build next to the executable (on Linux it is marked executable automatically).
 
 Most settings apply live; only storage paths (`DATA_DIR`, `INBOX_DIR`, `LANCEDB_DIR`,
 `STATE_DB_PATH`, etc.) need a restart. See [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) for the
-full Windows walkthrough, offline/keyword-only setups, GUI details, and troubleshooting.
+full desktop walkthrough, offline/keyword-only setups, GUI details, and troubleshooting.
 
 ## Repository layout
 
@@ -88,7 +95,7 @@ full Windows walkthrough, offline/keyword-only setups, GUI details, and troubles
 │   ├── gui/                    # PySide6 desktop app (`mrag-gui`)
 │   └── utils/                  # api clients, rate limiting, token tracking, embedding budget
 ├── tests/                      # stdlib unittest suite
-├── packaging/pyinstaller/      # spec + build helper for the Windows .exe
+├── packaging/pyinstaller/      # PyInstaller spec + build helper (Windows / Linux)
 ├── docker/multi-modal-rag/     # Dockerfile, compose, init-pgvector.sql
 └── docs/                       # design, user guide, refresher
 ```
@@ -96,16 +103,28 @@ full Windows walkthrough, offline/keyword-only setups, GUI details, and troubles
 ## Install
 
 Requirements for Options B–D: **Python >= 3.11** and an API key for whichever cloud providers you choose
-(embeddings can run locally instead). Option A (Windows `.exe`) needs no Python. See **Requirements & constraints** above.
+(embeddings can run locally instead). Option A (packaged Windows/Linux desktop builds) needs no
+Python. See **Requirements & constraints** above.
 
-### Option A — Windows executable (PyInstaller, Windows only)
+### Option A — Desktop builds (PyInstaller, Windows x64 / Linux x64)
 
-No Python needed. Download `MultiModalRAG-windows.zip` from the GitHub Releases page,
-extract it, and run `MultiModalRAG.exe`. The first launch creates a `.env` next to the
-exe from the bundled template — edit it with your API keys (or use Settings in the GUI,
-which edits the same file). Everything (`data/`, `state.db`) lives next to the exe, so
-the folder is portable (~1.5 GB extracted).
-> The `.exe` is unsigned, so Windows SmartScreen / antivirus may warn on first run.
+No Python needed. Both archives contain a portable `MultiModalRAG/` folder; the first launch
+creates `.env` next to the executable from the bundled template — edit it with your API keys
+(or use Settings in the GUI, which edits the same file). Everything (`data/`, `state.db`) lives
+next to the executable, so the folder is portable (~1.5 GB extracted).
+
+- **Windows x64:** download `MultiModalRAG.zip`, unzip it, and run `MultiModalRAG.exe`.
+  The `.exe` is unsigned, so Windows SmartScreen / antivirus may warn on first run.
+- **Linux x64:** download `MultiModalRAG-linux-x64.tar.gz`, extract it
+  (`tar -xzf MultiModalRAG-linux-x64.tar.gz`), install the Qt runtime libraries listed in
+  [Linux / WSL2 system prerequisites](#linux--wsl2-system-prerequisites) if needed, and run
+  `./MultiModalRAG/MultiModalRAG` from inside the extracted folder. The binary is unsigned.
+- **ffmpeg:** not bundled. If missing, the GUI offers to download a static build on first
+  launch; it is placed next to the executable and marked executable on Linux. You can also
+  install `ffmpeg` on `PATH` yourself. Audio-only files and documents work without it.
+
+PyInstaller cannot cross-compile; the release workflow builds Windows on `windows-latest` and
+Linux on `ubuntu-latest` from the same tag.
 
 ### Option B — pip (full default)
 
@@ -126,12 +145,13 @@ install the non-pip system libraries separately:
 ```bash
 sudo apt-get update
 sudo apt-get install -y python3-venv ffmpeg \
+  libgl1 libegl1 libxkbcommon0 libfontconfig1 libdbus-1-3 \
   libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinerama0 \
   libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0
 ```
 
-- The `libxkbcommon-x11-0` / `libxcb-*` packages are needed by the **PySide6 GUI**
-  (`mrag-gui`); the CLI works without them.
+- The Qt/xcb libraries are needed by the **PySide6 GUI** (`mrag-gui`) and the packaged Linux
+  build; the CLI works without them.
 - `ffmpeg` is optional and only needed for video audio extraction.
 - `vlc` is optional and only needed for timestamped video playback in the GUI.
 - **WSL2 GUI requires WSLg** (Windows 11 / recent WSL2) for an X11/Wayland display; on a
@@ -312,7 +332,7 @@ in `requirements.txt`, so after Option B you can just run it:
 mrag-gui                         # 3-pane window: ingest | chat | preview (+ cited LLM answer)
 python -m multimodal_rag         # same GUI (from src/ or after an editable install)
 # if you installed via extras instead: pip install -e ".[gui]"
-# optional Windows .exe (build on Windows, from the repository root):
+# optional PyInstaller build (run on the target OS: Windows or Linux, from the repository root):
 pip install -e ".[gui,build]" && python packaging/pyinstaller/build_gui.py
 ```
 
@@ -377,14 +397,16 @@ model and GUI integration tests are still not part of the default suite.
 
 ## Platform support
 
-> **Currently tested on Windows x64 only.** The code is written to be cross-platform
-> (no OS branching in the core; platform-specific bits are isolated), and the Linux/macOS/WSL2
-> paths below are expected to work, but they have *not* been run end-to-end yet. Treat them as
-> unverified.
+> **Windows x64 is still the only platform manually verified end-to-end.** The code is written
+> to be cross-platform (no OS branching in the core; platform-specific bits are isolated), and
+> the release workflow now builds a Linux x64 PyInstaller artifact on Ubuntu in addition to the
+> Windows `.exe`. Linux runtime behavior is expected to match Windows, but full manual Linux GUI
+> verification is still pending.
 
 | | Linux x64 | macOS | Windows x64 | WSL2 |
 | --- | --- | --- | --- | --- |
-| **End-to-end tested** | no | no | **yes** | no |
+| **End-to-end manually tested** | no | no | **yes** | no |
+| **Packaged desktop build** | CI (Ubuntu) | no | **yes** | no |
 | Core + APIs + Postgres backend | expected | expected | yes | expected |
 | Audio/video (ffmpeg) | expected | expected | yes | expected |
 | LanceDB (multimodal) | AVX2 required | AVX2 required | yes (AVX2) | AVX2 required |
@@ -392,8 +414,9 @@ model and GUI integration tests are still not part of the default suite.
 
 Notes and caveats:
 
-- **Testing status**: Windows x64 is the only platform exercised so far (CLIs, GUI, ingestion,
-  LanceDB, and the packaged `.exe`). Linux/macOS/WSL2 support is best-effort and unverified.
+- **Testing status**: Windows x64 is the only platform exercised manually end-to-end (CLIs, GUI,
+  ingestion, LanceDB, and the packaged `.exe`). Linux x64 packaged builds are produced by CI but
+  still need manual GUI/runtime verification; macOS/WSL2 source runs are best-effort.
 - **AVX2** (runtime limitation, not a design input): `lancedb`/`pylance` crashes with
   `Illegal instruction` on CPUs/VMs without AVX2. Because the engine is decoupled from the
   mode, keep your multimodal content and just set `ACTIVE_DB_ENGINE=POSTGRES` on such hosts.

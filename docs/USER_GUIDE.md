@@ -4,12 +4,12 @@ A practical, end-to-end guide to installing, configuring and using the Multi-Eng
 No prior experience with Postgres, pgvector or LanceDB is required.
 
 - New to the concepts? Read [`DESIGN.md`](./DESIGN.md) first.
-- Just want to run it? Start with the Windows quick start below, then use the rest of this guide
-  as a reference.
+- Just want to run it? Start with the desktop release quick start below, then use the rest of
+  this guide as a reference.
 
 ---
 
-## Quick start — Windows (recommended)
+## Quick start — Windows or Linux desktop release
 
 This is the shortest path to a useful local setup. You will run the app, add one free Google AI
 Studio key for vision/cited answers, and use a small local embedding model so embeddings run on
@@ -17,15 +17,26 @@ your CPU without an embedding API key.
 
 ### 1. Get the app running
 
-**Option A — Windows release (no Python):**
+**Option A — Desktop release (no Python):**
 
-1. Download `MultiModalRAG-windows.zip` from the project's GitHub Releases page.
+*Windows x64:*
+1. Download `MultiModalRAG.zip` from the project's GitHub Releases page.
 2. Extract it to a **local disk** folder such as `C:\MultiModalRAG` — not OneDrive, a network
    share, or a synced folder.
 3. Run `MultiModalRAG.exe`. Windows SmartScreen may warn because the exe is unsigned; choose
    **More info → Run anyway** only if you downloaded it from the official release.
-4. On first launch the app creates `.env`, `data/`, and `state.db` next to the exe. Keep this
-   folder together when moving the app.
+4. On first launch the app creates `.env`, `data/`, and `state.db` next to the executable. Keep
+   this folder together when moving the app.
+
+*Linux x64:*
+1. Download `MultiModalRAG-linux-x64.tar.gz` from GitHub Releases and extract it:
+   `tar -xzf MultiModalRAG-linux-x64.tar.gz`.
+2. Install the Qt runtime libraries if needed (see [Linux / WSL2 system prerequisites](#linux--wsl2-system-prerequisites)).
+3. Run `./MultiModalRAG/MultiModalRAG` from inside the extracted folder. The binary is unsigned;
+   mark it executable with `chmod +x` only if your extractor dropped permission bits.
+4. On first launch the app creates `.env`, `data/`, and `state.db` next to the executable. If
+   `ffmpeg` is missing, accept the prompt to download a static build; it is placed next to the
+   executable and marked executable automatically.
 
 **Option B — Python install:** follow [§3 Install](#3-install), then run `mrag-gui` from the
 same environment. Python 3.11 or newer is required.
@@ -143,10 +154,10 @@ a sampled frame.
 
 | Requirement | Why | How |
 |---|---|---|
-| **Windows 10/11 x64** | only fully end-to-end-tested platform | Windows release needs no Python |
+| **Windows 10/11 x64 or Linux x64** | packaged desktop builds | Windows release is end-to-end tested; Linux release is CI-built and expected to match; no Python needed |
 | **Python ≥ 3.11** | only if running from source | python.org; use 3.12 if unsure |
 | **Local disk space** | app, models, index | ~2–4 GB free is comfortable; avoid OneDrive/network drives for `data/` |
-| **ffmpeg** | audio/video handling | Windows build on `PATH`; not needed for documents |
+| **ffmpeg** | audio/video handling | optional: the GUI offers a static download on first launch; otherwise install on `PATH` |
 | **AVX2-capable CPU** | LanceDB (`pylance`) only | modern x64 CPU; otherwise use `ACTIVE_DB_ENGINE=POSTGRES` |
 | **One Google AI Studio key** (optional) | image/video captions + cited answers | free key from <https://aistudio.google.com/app/apikey>; local embeddings/summaries need no key |
 | **Docker** (optional) | Postgres and/or the app image | Docker Desktop + WSL integration on Windows |
@@ -173,14 +184,41 @@ a sampled frame.
 
 ## 3. Install
 
-### Option A — Windows executable (no Python)
-1. Download the release zip from GitHub Releases.
+### Option A — Desktop builds (no Python; Windows x64 / Linux x64)
+**Windows:**
+1. Download `MultiModalRAG.zip` from GitHub Releases.
 2. Extract to a local folder such as `C:\MultiModalRAG`.
-3. Run `MultiModalRAG.exe`. The app creates `.env` and `data/` next to the exe.
-4. Open **Settings** and follow the Windows quick start above.
+3. Run `MultiModalRAG.exe`. The app creates `.env` and `data/` next to the executable.
+4. Open **Settings** and follow the quick start above.
 
-The exe is unsigned, so SmartScreen/antivirus may warn. Video playback uses VLC if it is
-installed; VLC is optional.
+**Linux:**
+1. Download `MultiModalRAG-linux-x64.tar.gz` from GitHub Releases.
+2. Extract it: `tar -xzf MultiModalRAG-linux-x64.tar.gz`.
+3. Install Qt runtime libraries if needed (see [Linux / WSL2 system prerequisites](#linux--wsl2-system-prerequisites)).
+4. Run `./MultiModalRAG/MultiModalRAG`. The app creates `.env` and `data/` next to the executable.
+5. Open **Settings** and follow the quick start above.
+
+The Windows `.exe` is unsigned, so SmartScreen/antivirus may warn. The Linux binary is also
+unsigned. Both builds offer to download static ffmpeg on first launch when it is missing
+(Linux: installed next to the executable with execute permission). Video playback uses VLC if
+it is installed; VLC is optional.
+
+#### Linux / WSL2 system prerequisites
+
+On Ubuntu/Debian, install the non-pip Qt/xcb libraries needed by the GUI and the packaged Linux
+binary:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y \
+  libgl1 libegl1 libxkbcommon0 libfontconfig1 libdbus-1-3 \
+  libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinerama0 \
+  libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0
+```
+
+`ffmpeg` is optional (install it on `PATH` or accept the GUI's first-run download prompt).
+**WSL2 GUI requires WSLg** (Windows 11 / recent WSL2) for an X11/Wayland display; on a headless
+Linux/WSL host use the CLIs instead. Run `mrag-gui` from the Linux venv, not the Windows `.venv`.
 
 ### Option B — pip, complete default install (Windows/macOS/Linux)
 From the repository root:
@@ -606,7 +644,7 @@ Notes:
 - **Headless servers**: `mrag-gui` detects a missing `DISPLAY`/`WAYLAND_DISPLAY` and prints a
   hint (exit code `2`) instead of a cryptic Qt error. Use the CLI there.
 - The GUI is **not available in Docker** (no display server); run it natively. Minimal Linux
-  servers may also need Qt system libs: `apt install libgl1 libegl1 libxkbcommon0 libfontconfig1 libdbus-1-3`.
+  desktops/servers may also need Qt/xcb system libs: `apt install libgl1 libegl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0`.
 - LanceDB (`pylance`) needs AVX2 at runtime. On a CPU without it, set
   `ACTIVE_DB_ENGINE=POSTGRES` — multimodal content still works; a warning banner appears when
   LanceDB is selected.
@@ -617,29 +655,34 @@ Notes:
 - The **"LLM answer"** checkbox (default on) synthesizes a cited answer with the configured
   text LLM; uncheck it for retrieved passages only. Without a key it shows passages and a note.
 
-#### Build a Windows `.exe` (optional)
-From the repository root:
+#### Build a Windows `.exe` or Linux binary (optional)
+From the repository root on the target OS:
 ```bash
 pip install -e ".[gui,build]"     # installs PySide6 + PyInstaller
-python packaging/pyinstaller/build_gui.py  # builds and seeds .env / .env.example next to the exe
-# -> dist/MultiModalRAG/MultiModalRAG.exe
+pip install torchvision           # bundled by mrag-gui.spec with the local ML stack
+python packaging/pyinstaller/build_gui.py  # builds and seeds .env / .env.example next to the executable
+# Windows -> dist/MultiModalRAG/MultiModalRAG.exe
+# Linux   -> dist/MultiModalRAG/MultiModalRAG
 ```
 `build_gui.py` copies `.env.example` to `dist/MultiModalRAG/.env` (blank keys, only when missing)
 so the distribution is self-contained: the recipient either edits that `.env` or uses
 **Settings**. The app watches `.env` and applies changes without a restart, including
 `ACTIVE_DB_ENGINE` switches; storage-path changes require restarting the app.
-The exe folder is the app root (`MRAG_HOME` defaults there when frozen), regardless of which folder
-the app is launched from — so `data/` and `state.db` live beside the app (portable), and the
-`.env` next to the exe is the file the app reads and the one **Settings** writes to.
+The executable's folder is the app root (`MRAG_HOME` defaults there when frozen), regardless of
+which folder the app is launched from — so `data/` and `state.db` live beside the app (portable),
+and the `.env` next to the executable is the file the app reads and the one **Settings** writes to.
 Rebuilding never overwrites an existing `.env`, and overlaying a new release keeps it too.
-PyInstaller does **not** cross-compile — build on Windows for a Windows exe.
-Set `ONEFILE = True` in `mrag-gui.spec` for a single-file exe (slower startup).
+PyInstaller does **not** cross-compile — build on Windows for the `.exe` and on Linux for the
+Linux binary. The GitHub release workflow (`workflow_dispatch` or a `v*` tag) builds both and
+publishes `MultiModalRAG.zip` plus `MultiModalRAG-linux-x64.tar.gz` (with `.sha256` files).
+Set `ONEFILE = True` in `mrag-gui.spec` for a single-file executable (slower startup).
 
-The build embeds product/version metadata (`mrag_gui_version.txt`), uses folder mode (not
-onefile) and UPX off — all of which reduce antivirus false positives. PyInstaller output is still
-unsigned, and unsigned exes are frequently flagged (especially anything bundling ffmpeg/yt-dlp-like
-tools). For public distribution, **code-sign** the exe (`signtool`) and submit any false positive
-to Microsoft WDSI and the AV vendor. We deliberately do **not** bundle ffmpeg inside the exe.
+On Windows the build embeds product/version metadata (`mrag_gui_version.txt`), uses folder mode
+(not onefile) and UPX off — all of which reduce antivirus false positives. PyInstaller output is
+still unsigned, and unsigned executables are frequently flagged (especially anything bundling
+ffmpeg/yt-dlp-like tools). For public distribution, **code-sign** the Windows `.exe` (`signtool`)
+and submit any false positive to Microsoft WDSI and the AV vendor. We deliberately do **not**
+bundle ffmpeg inside the executable; the first-run download handles it on both platforms.
 
 ---
 

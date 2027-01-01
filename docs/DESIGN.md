@@ -580,8 +580,9 @@ equivalent extra for pyproject users. Design:
   input. On an AVX2-less host, point `ACTIVE_DB_ENGINE=POSTGRES` to keep multimodal content.
 - Cross-platform (no OS branching); `app.py` has a **headless guard** that prints a hint and
   exits `2` when there is no `DISPLAY`/`WAYLAND_DISPLAY` (so servers fail gracefully). Not
-  runnable in Docker (no display). PyInstaller spec (`packaging/pyinstaller/mrag-gui.spec`)
-  builds a Windows `.exe`.
+  runnable in Docker (no display). The PyInstaller spec (`packaging/pyinstaller/mrag-gui.spec`)
+  builds a Windows `.exe` on Windows and a Linux binary on Linux (PyInstaller does not
+  cross-compile); the release workflow builds both.
 
 ---
 
@@ -712,4 +713,5 @@ hardware, or AVX2 and are not exercised in the sandbox.
 - No GPU path (CPU-first); no AVX2 fallback vector store yet (candidate: `sqlite-vec`).
 - Summaries are single-pass, not map-reduce for very long docs.
 - LanceDB lexical fallback loads the table into memory when FTS is unavailable.
-- Native (non-Docker) Windows users must install ffmpeg themselves.
+- Native (non-Docker) users can let the GUI download a static ffmpeg on first launch or install
+  ffmpeg on `PATH` themselves.

@@ -1,7 +1,7 @@
 """PyInstaller runtime hook.
 
-1. Portable PATH: prepend the exe's folder to PATH when frozen, so an
-   ``ffmpeg.exe`` shipped next to the exe is found by ``shutil.which`` for
+1. Portable PATH: prepend the executable's folder to PATH when frozen, so an
+   ``ffmpeg``/``ffmpeg.exe`` placed next to it is found by ``shutil.which`` for
    video audio extraction. Harmless when absent.
 2. Portable app root: default MRAG_HOME to the exe's folder when frozen, so the
    effective config/data root no longer depends on the *launch* folder. Without
@@ -13,8 +13,9 @@
    .env file list at import time, so seeding later in ``gui/app.py`` misses the
    first launch.
 4. Opt-in diagnostics (MRAG_DEBUG=1): force transformers to DEBUG and mirror
-   logging to %TEMP%/mrag_startup.log — useful for frozen-app import failures.
-   Off by default so normal users get no extra logging or file writes.
+   logging to the system temp dir's mrag_startup.log — useful for frozen-app
+   import failures. Off by default so normal users get no extra logging or file
+   writes.
 """
 
 import logging

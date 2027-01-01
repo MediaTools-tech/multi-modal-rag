@@ -5,9 +5,10 @@
 #   # or raw:
 #   pip install -e ".[gui,build]" && pyinstaller --clean packaging/pyinstaller/mrag-gui.spec
 # Output: dist/MultiModalRAG/MultiModalRAG.exe  (Windows)
+#         dist/MultiModalRAG/MultiModalRAG      (Linux)
 #
-# For a single-file exe instead of a folder, set ONEFILE = True below.
-# Note: PyInstaller does NOT cross-compile - build on Windows for a Windows exe.
+# For a single-file executable instead of a folder, set ONEFILE = True below.
+# Note: PyInstaller does NOT cross-compile - build on each target OS.
 
 ONEFILE = False
 
@@ -89,12 +90,26 @@ for _pkg in _ML_PACKAGES:
 # `collect_dynamic_libs` skips `.pyd` (not in PY_DYLIB_PATTERNS). The result is a
 # torchvision without its compiled ops -> `import torchvision` raises
 # "operator torchvision::nms does not exist", which transformers then masks as
-# "Could not import module 'PreTrainedModel'". Bundle the extensions + their DLLs.
-_tv_base, _tv_dir = get_package_paths("torchvision")
-for _pattern in ("*.pyd", "*.dll"):
-    for _file in glob.glob(os.path.join(_tv_dir, _pattern)):
-        binaries.append((_file, "torchvision"))
+# "Could not import module 'PreTrainedModel'". Bundle the platform extension +
+# its shared libraries (`.so*` on Linux, `.dylib` on macOS).
+try:
+    _tv_base, _tv_dir = get_package_paths("torchvision")
+except Exception:
+    _tv_dir = None
+if _tv_dir:
+    if sys.platform.startswith("win"):
+        _tv_patterns = ("*.pyd", "*.dll")
+    elif sys.platform == "darwin":
+        _tv_patterns = ("*.so", "*.so.*", "*.dylib")
+    else:
+        _tv_patterns = ("*.so", "*.so.*")
+    for _pattern in _tv_patterns:
+        for _file in glob.glob(os.path.join(_tv_dir, _pattern)):
+            binaries.append((_file, "torchvision"))
 hidden += ["torchvision._C", "torchvision._C_stable", "torchvision.image_stable"]
+
+# PyInstaller's version resource is a Windows PE feature.
+_version = os.path.join(SPECPATH, "mrag_gui_version.txt") if sys.platform.startswith("win") else None
 
 a = Analysis(
     [os.path.join(SPECPATH, "mrag_gui.py")],
@@ -121,7 +136,7 @@ if ONEFILE:
         strip=False,
         upx=False,  # keep False: UPX compression raises AV false positives
         console=False,
-        version=os.path.join(SPECPATH, "mrag_gui_version.txt"),
+        version=_version,
         icon=None,  # put an .ico next to this spec and set icon="mrag.ico"
     )
 else:
@@ -135,7 +150,7 @@ else:
         strip=False,
         upx=False,  # keep False: UPX compression raises AV false positives
         console=False,
-        version=os.path.join(SPECPATH, "mrag_gui_version.txt"),
+        version=_version,
         icon=None,  # put an .ico next to this spec and set icon="mrag.ico"
     )
     coll = COLLECT(
