@@ -581,8 +581,9 @@ equivalent extra for pyproject users. Design:
 - Cross-platform (no OS branching); `app.py` has a **headless guard** that prints a hint and
   exits `2` when there is no `DISPLAY`/`WAYLAND_DISPLAY` (so servers fail gracefully). Not
   runnable in Docker (no display). The PyInstaller spec (`packaging/pyinstaller/mrag-gui.spec`)
-  builds a Windows `.exe` on Windows and a Linux binary on Linux (PyInstaller does not
-  cross-compile); the release workflow builds both.
+  builds a Windows `.exe` on Windows and a Linux binary on Linux in both portable-folder and
+  single-file variants (PyInstaller does not cross-compile); the release workflow builds all
+  four artifacts.
 
 ---
 

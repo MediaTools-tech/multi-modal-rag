@@ -1,21 +1,22 @@
 # PyInstaller spec for the desktop GUI.
 #
 # Build (run from the repository root, on the target OS):
-#   python packaging/pyinstaller/build_gui.py  # recommended: also seeds .env/.env.example
+#   python packaging/pyinstaller/build_gui.py            # portable folder (onedir)
+#   python packaging/pyinstaller/build_gui.py --onefile  # single executable (onefile)
 #   # or raw:
 #   pip install -e ".[gui,build]" && pyinstaller --clean packaging/pyinstaller/mrag-gui.spec
-# Output: dist/MultiModalRAG/MultiModalRAG.exe  (Windows)
-#         dist/MultiModalRAG/MultiModalRAG      (Linux)
-#
-# For a single-file executable instead of a folder, set ONEFILE = True below.
+# Output (onedir): dist/MultiModalRAG/MultiModalRAG.exe  (Windows)
+#                  dist/MultiModalRAG/MultiModalRAG      (Linux)
+# Output (onefile, set MRAG_ONEFILE=1): dist/MultiModalRAG.exe  (Windows)
+#                                        dist/MultiModalRAG      (Linux)
 # Note: PyInstaller does NOT cross-compile - build on each target OS.
-
-ONEFILE = False
 
 import glob  # noqa: E402
 import os  # noqa: E402
 import shutil  # noqa: E402
 import sys  # noqa: E402
+
+ONEFILE = os.environ.get("MRAG_ONEFILE", "").strip().lower() in {"1", "true", "yes", "on"}
 
 from PyInstaller.utils.hooks import (  # noqa: E402
     collect_all,

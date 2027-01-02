@@ -20,21 +20,27 @@ your CPU without an embedding API key.
 **Option A — Desktop release (no Python):**
 
 *Windows x64:*
-1. Download `MultiModalRAG.zip` from the project's GitHub Releases page.
-2. Extract it to a **local disk** folder such as `C:\MultiModalRAG` — not OneDrive, a network
-   share, or a synced folder.
-3. Run `MultiModalRAG.exe`. Windows SmartScreen may warn because the exe is unsigned; choose
-   **More info → Run anyway** only if you downloaded it from the official release.
+1. Download `MultiModalRAG-Windows-Portable.zip` (recommended) or `MultiModalRAG-Windows.exe`
+   from the project's GitHub Releases page.
+2. For the portable ZIP, extract it to a **local disk** folder such as `C:\MultiModalRAG` — not
+   OneDrive, a network share, or a synced folder — and run `MultiModalRAG.exe` inside
+   `MultiModalRAG-Windows-Portable\`. The single-file `.exe` can be run directly; its first
+   startup is slower while it extracts.
+3. Windows SmartScreen may warn because the exe is unsigned; choose **More info → Run anyway**
+   only if you downloaded it from the official release.
 4. On first launch the app creates `.env`, `data/`, and `state.db` next to the executable. Keep
    this folder together when moving the app.
 
 *Linux x64:*
-1. Download `MultiModalRAG-linux-x64.tar.gz` from GitHub Releases and extract it:
-   `tar -xzf MultiModalRAG-linux-x64.tar.gz`.
-2. Install the Qt runtime libraries if needed (see [Linux / WSL2 system prerequisites](#linux--wsl2-system-prerequisites)).
-3. Run `./MultiModalRAG/MultiModalRAG` from inside the extracted folder. The binary is unsigned;
-   mark it executable with `chmod +x` only if your extractor dropped permission bits.
-4. On first launch the app creates `.env`, `data/`, and `state.db` next to the executable. If
+1. Download `MultiModalRAG-Linux-Portable.zip` (recommended) or the single-file
+   `MultiModalRAG-Linux` from GitHub Releases.
+2. For the portable ZIP, extract it (`unzip MultiModalRAG-Linux-Portable.zip`); the single-file
+   binary needs `chmod +x MultiModalRAG-Linux`.
+3. Install the Qt runtime libraries if needed (see [Linux / WSL2 system prerequisites](#linux--wsl2-system-prerequisites)).
+4. Run `./MultiModalRAG-Linux-Portable/MultiModalRAG` (portable) or `./MultiModalRAG-Linux`
+   (single-file). The binary is unsigned; mark it executable with `chmod +x` only if your
+   extractor dropped permission bits.
+5. On first launch the app creates `.env`, `data/`, and `state.db` next to the executable. If
    `ffmpeg` is missing, accept the prompt to download a static build; it is placed next to the
    executable and marked executable automatically.
 
@@ -185,21 +191,30 @@ a sampled frame.
 ## 3. Install
 
 ### Option A — Desktop builds (no Python; Windows x64 / Linux x64)
+Every release provides a portable ZIP (recommended for faster startup) and a single-file
+executable for each platform.
+
 **Windows:**
-1. Download `MultiModalRAG.zip` from GitHub Releases.
-2. Extract to a local folder such as `C:\MultiModalRAG`.
-3. Run `MultiModalRAG.exe`. The app creates `.env` and `data/` next to the executable.
+1. Download `MultiModalRAG-Windows-Portable.zip` (portable) or `MultiModalRAG-Windows.exe`
+   (single file) from GitHub Releases.
+2. For the portable ZIP, extract it to a local folder such as `C:\MultiModalRAG` and run
+   `MultiModalRAG.exe` from inside `MultiModalRAG-Windows-Portable\`. The single-file `.exe`
+   runs directly (first launch is slower while it extracts).
+3. The app creates `.env` and `data/` next to the executable.
 4. Open **Settings** and follow the quick start above.
 
 **Linux:**
-1. Download `MultiModalRAG-linux-x64.tar.gz` from GitHub Releases.
-2. Extract it: `tar -xzf MultiModalRAG-linux-x64.tar.gz`.
+1. Download `MultiModalRAG-Linux-Portable.zip` (portable) or `MultiModalRAG-Linux` (single
+   file) from GitHub Releases.
+2. For the portable ZIP, extract it: `unzip MultiModalRAG-Linux-Portable.zip`; for the
+   single-file binary, run `chmod +x MultiModalRAG-Linux`.
 3. Install Qt runtime libraries if needed (see [Linux / WSL2 system prerequisites](#linux--wsl2-system-prerequisites)).
-4. Run `./MultiModalRAG/MultiModalRAG`. The app creates `.env` and `data/` next to the executable.
+4. Run `./MultiModalRAG-Linux-Portable/MultiModalRAG` (portable) or `./MultiModalRAG-Linux`
+   (single file). The app creates `.env` and `data/` next to the executable.
 5. Open **Settings** and follow the quick start above.
 
 The Windows `.exe` is unsigned, so SmartScreen/antivirus may warn. The Linux binary is also
-unsigned. Both builds offer to download static ffmpeg on first launch when it is missing
+unsigned. All builds offer to download static ffmpeg on first launch when it is missing
 (Linux: installed next to the executable with execute permission). Video playback uses VLC if
 it is installed; VLC is optional.
 
@@ -660,29 +675,38 @@ From the repository root on the target OS:
 ```bash
 pip install -e ".[gui,build]"     # installs PySide6 + PyInstaller
 pip install torchvision           # bundled by mrag-gui.spec with the local ML stack
-python packaging/pyinstaller/build_gui.py  # builds and seeds .env / .env.example next to the executable
-# Windows -> dist/MultiModalRAG/MultiModalRAG.exe
-# Linux   -> dist/MultiModalRAG/MultiModalRAG
+python packaging/pyinstaller/build_gui.py            # portable folder (onedir)
+python packaging/pyinstaller/build_gui.py --onefile  # single-file build (onefile)
+# portable -> dist/MultiModalRAG/MultiModalRAG.exe (Windows) / dist/MultiModalRAG/MultiModalRAG (Linux)
+# onefile  -> dist/MultiModalRAG.exe (Windows)            / dist/MultiModalRAG (Linux)
 ```
-`build_gui.py` copies `.env.example` to `dist/MultiModalRAG/.env` (blank keys, only when missing)
-so the distribution is self-contained: the recipient either edits that `.env` or uses
-**Settings**. The app watches `.env` and applies changes without a restart, including
+`build_gui.py` copies `.env.example` to the executable's folder (`dist/MultiModalRAG/` for the
+portable build, `dist/` for the single-file build) and seeds `.env` from it only when missing
+(blank keys) so the distribution is self-contained: the recipient either edits that `.env` or
+uses **Settings**. The app watches `.env` and applies changes without a restart, including
 `ACTIVE_DB_ENGINE` switches; storage-path changes require restarting the app.
 The executable's folder is the app root (`MRAG_HOME` defaults there when frozen), regardless of
 which folder the app is launched from — so `data/` and `state.db` live beside the app (portable),
 and the `.env` next to the executable is the file the app reads and the one **Settings** writes to.
 Rebuilding never overwrites an existing `.env`, and overlaying a new release keeps it too.
 PyInstaller does **not** cross-compile — build on Windows for the `.exe` and on Linux for the
-Linux binary. The GitHub release workflow (`workflow_dispatch` or a `v*` tag) builds both and
-publishes `MultiModalRAG.zip` plus `MultiModalRAG-linux-x64.tar.gz` (with `.sha256` files).
-Set `ONEFILE = True` in `mrag-gui.spec` for a single-file executable (slower startup).
+Linux binary. The GitHub release workflow (`workflow_dispatch` or a `v*` tag) builds both
+portable and single-file variants for Windows and Linux and publishes:
+- `MultiModalRAG-Windows-Portable.zip`
+- `MultiModalRAG-Windows.exe`
+- `MultiModalRAG-Linux-Portable.zip`
+- `MultiModalRAG-Linux`
 
-On Windows the build embeds product/version metadata (`mrag_gui_version.txt`), uses folder mode
-(not onefile) and UPX off — all of which reduce antivirus false positives. PyInstaller output is
-still unsigned, and unsigned executables are frequently flagged (especially anything bundling
-ffmpeg/yt-dlp-like tools). For public distribution, **code-sign** the Windows `.exe` (`signtool`)
-and submit any false positive to Microsoft WDSI and the AV vendor. We deliberately do **not**
-bundle ffmpeg inside the executable; the first-run download handles it on both platforms.
+The portable folder is recommended for faster startup; onefile extracts on every launch. The
+workflow calls `build_gui.py --onefile` (equivalent to `MRAG_ONEFILE=1` with raw PyInstaller).
+
+On Windows both builds embed product/version metadata (`mrag_gui_version.txt`) and keep UPX off
+— both reduce antivirus false positives; the portable build also uses folder mode. PyInstaller
+output is still unsigned, and unsigned executables are frequently flagged (especially anything
+bundling ffmpeg/yt-dlp-like tools). For public distribution, **code-sign** the Windows `.exe`
+(`signtool`) and submit any false positive to Microsoft WDSI and the AV vendor. We deliberately
+do **not** bundle ffmpeg inside the executable; the first-run download handles it on both
+platforms.
 
 ---
 

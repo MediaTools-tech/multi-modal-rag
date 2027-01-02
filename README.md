@@ -54,12 +54,14 @@ cross-encoder re-ranker.
 ## Quick start (Windows or Linux desktop release)
 
 1. Download a desktop release from GitHub Releases:
-   - **Windows x64:** `MultiModalRAG.zip` — extract to a local folder such as
-     `C:\MultiModalRAG` (not OneDrive/network storage) and run `MultiModalRAG.exe`.
-   - **Linux x64:** `MultiModalRAG-linux-x64.tar.gz` — extract it
-     (`tar -xzf MultiModalRAG-linux-x64.tar.gz`), install the Qt runtime libraries if needed
-     (see [Linux prerequisites](#linux--wsl2-system-prerequisites)), and run
-     `./MultiModalRAG/MultiModalRAG` from inside the extracted folder.
+   - **Windows x64:** use `MultiModalRAG-Windows-Portable.zip` (recommended; extract to a local
+     folder such as `C:\RAG`, not OneDrive/network storage, and run `MultiModalRAG.exe` from
+     inside `MultiModalRAG-Windows-Portable\`) or the single-file `MultiModalRAG-Windows.exe`.
+   - **Linux x64:** use `MultiModalRAG-Linux-Portable.zip` (recommended; extract it, install
+     the Qt runtime libraries if needed — see
+     [Linux prerequisites](#linux--wsl2-system-prerequisites) — and run
+     `./MultiModalRAG-Linux-Portable/MultiModalRAG`) or the single-file `MultiModalRAG-Linux`
+     (`chmod +x MultiModalRAG-Linux` then run it).
 2. Get a free key from [Google AI Studio](https://aistudio.google.com/app/apikey). The same key
    can be used for the vision and text roles.
 3. Open **Settings** and choose the CPU-friendly setup:
@@ -108,23 +110,29 @@ Python. See **Requirements & constraints** above.
 
 ### Option A — Desktop builds (PyInstaller, Windows x64 / Linux x64)
 
-No Python needed. Both archives contain a portable `MultiModalRAG/` folder; the first launch
-creates `.env` next to the executable from the bundled template — edit it with your API keys
-(or use Settings in the GUI, which edits the same file). Everything (`data/`, `state.db`) lives
-next to the executable, so the folder is portable (~1.5 GB extracted).
+No Python needed. Every release has a portable folder and a single-file executable for both
+platforms. The portable ZIPs contain a self-contained `MultiModalRAG-Windows-Portable/` or
+`MultiModalRAG-Linux-Portable/` folder; the single-file builds are one executable and take
+longer to start while they extract. The first launch creates `.env` next to the executable
+from the bundled template — edit it with your API keys (or use Settings in the GUI, which edits
+the same file). Everything (`data/`, `state.db`) lives next to the executable, so the folder
+is portable (~1.5 GB extracted).
 
-- **Windows x64:** download `MultiModalRAG.zip`, unzip it, and run `MultiModalRAG.exe`.
-  The `.exe` is unsigned, so Windows SmartScreen / antivirus may warn on first run.
-- **Linux x64:** download `MultiModalRAG-linux-x64.tar.gz`, extract it
-  (`tar -xzf MultiModalRAG-linux-x64.tar.gz`), install the Qt runtime libraries listed in
+- **Windows x64:** download `MultiModalRAG-Windows-Portable.zip` (recommended; unzip and run
+  `MultiModalRAG.exe` from inside `MultiModalRAG-Windows-Portable\`) or `MultiModalRAG-Windows.exe`
+  (single file; run directly). The `.exe` is unsigned, so Windows SmartScreen / antivirus may
+  warn on first run.
+- **Linux x64:** download `MultiModalRAG-Linux-Portable.zip` (recommended; unzip, install the
+  Qt runtime libraries listed in
   [Linux / WSL2 system prerequisites](#linux--wsl2-system-prerequisites) if needed, and run
-  `./MultiModalRAG/MultiModalRAG` from inside the extracted folder. The binary is unsigned.
+  `./MultiModalRAG-Linux-Portable/MultiModalRAG`) or `MultiModalRAG-Linux` (single binary;
+  `chmod +x MultiModalRAG-Linux`, then run it). The binary is unsigned.
 - **ffmpeg:** not bundled. If missing, the GUI offers to download a static build on first
   launch; it is placed next to the executable and marked executable on Linux. You can also
   install `ffmpeg` on `PATH` yourself. Audio-only files and documents work without it.
 
-PyInstaller cannot cross-compile; the release workflow builds Windows on `windows-latest` and
-Linux on `ubuntu-latest` from the same tag.
+PyInstaller cannot cross-compile; the release workflow builds both portable and single-file
+variants for Windows on `windows-latest` and Linux on `ubuntu-latest` from the same tag.
 
 ### Option B — pip (full default)
 
@@ -334,6 +342,7 @@ python -m multimodal_rag         # same GUI (from src/ or after an editable inst
 # if you installed via extras instead: pip install -e ".[gui]"
 # optional PyInstaller build (run on the target OS: Windows or Linux, from the repository root):
 pip install -e ".[gui,build]" && python packaging/pyinstaller/build_gui.py
+python packaging/pyinstaller/build_gui.py --onefile   # single-file variant
 ```
 
 > Automatic ingestion requires `mrag-ingest run` (or the Docker `app` service) to be running.
