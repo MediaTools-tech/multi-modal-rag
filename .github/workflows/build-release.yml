@@ -35,12 +35,14 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
+          # CPU-only PyTorch keeps the build CPU-first and keeps each Linux
+          # artifact under GitHub's 2 GiB per-release-asset limit (the default
+          # Linux PyPI wheel bundles CUDA libraries, which bloats the bundle).
+          pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
           pip install -r requirements.txt
           pip install -e . --no-deps
           pip install pyinstaller
-          # mrag-gui.spec bundles torchvision extensions; keep it installed so
-          # the frozen local-model stack matches the other builds.
-          pip install torchvision
+          python -c "import torch; assert torch.version.cuda is None, torch.__version__"
 
       - name: Build Windows Portable (onedir)
         run: python packaging/pyinstaller/build_gui.py
@@ -95,10 +97,11 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
+          pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
           pip install -r requirements.txt
           pip install -e . --no-deps
           pip install pyinstaller
-          pip install torchvision
+          python -c "import torch; assert torch.version.cuda is None, torch.__version__"
 
       - name: Build Windows single EXE (onefile)
         run: python packaging/pyinstaller/build_gui.py --onefile
@@ -145,10 +148,11 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
+          pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
           pip install -r requirements.txt
           pip install -e . --no-deps
           pip install pyinstaller
-          pip install torchvision
+          python -c "import torch; assert torch.version.cuda is None, torch.__version__"
 
       - name: Build Linux Portable (onedir)
         run: python packaging/pyinstaller/build_gui.py
@@ -202,10 +206,11 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
+          pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
           pip install -r requirements.txt
           pip install -e . --no-deps
           pip install pyinstaller
-          pip install torchvision
+          python -c "import torch; assert torch.version.cuda is None, torch.__version__"
 
       - name: Build Linux single binary (onefile)
         run: python packaging/pyinstaller/build_gui.py --onefile
@@ -246,6 +251,14 @@ jobs:
           cp artifacts/MultiModalRAG-Linux-Portable/MultiModalRAG-Linux-Portable.zip .
           cp artifacts/MultiModalRAG-Linux/MultiModalRAG MultiModalRAG-Linux
           chmod +x MultiModalRAG-Linux
+          for f in MultiModalRAG-Windows-Portable.zip MultiModalRAG-Windows.exe \
+            MultiModalRAG-Linux-Portable.zip MultiModalRAG-Linux; do
+            size=$(stat -c%s "$f")
+            if [ "$size" -ge 2147483648 ]; then
+              echo "::error::$f is $size bytes; GitHub release assets must be smaller than 2 GiB" >&2
+              exit 1
+            fi
+          done
           ls -lh MultiModalRAG-Windows-Portable.zip MultiModalRAG-Windows.exe \
             MultiModalRAG-Linux-Portable.zip MultiModalRAG-Linux
 

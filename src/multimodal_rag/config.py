@@ -311,13 +311,22 @@ class RoleSettings(BaseModel):
 
 @lru_cache(maxsize=1)
 def detect_cuda() -> bool:
+    """Return True only when the local ML stack can actually use CUDA.
+
+    When PyTorch is importable, trust its answer: CPU-only builds (including
+    packaged desktop releases) must not be overridden by ``nvidia-smi``, or
+    sentence-transformers/rerankers would try to load on CUDA with CPU-only
+    torch. Fall back to ``nvidia-smi`` only when torch is unavailable.
+    """
     try:
         import torch
-
-        if torch.cuda.is_available():
-            return True
     except Exception:
         pass
+    else:
+        try:
+            return bool(torch.cuda.is_available())
+        except Exception:
+            return False
 
     if shutil.which("nvidia-smi"):
         try:

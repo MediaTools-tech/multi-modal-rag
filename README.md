@@ -46,7 +46,10 @@ cross-encoder re-ranker.
 - **Disk space:** the portable desktop builds are ~1.5 GB extracted; models add a few hundred MB.
 - **The Windows `.exe` is unsigned** → expect SmartScreen / antivirus warnings. The Linux binary
   is also unsigned.
-- **CPU-first, no GPU required** (a GPU is auto-detected for local models if present).
+- **CPU-first, no GPU required.** Official desktop releases bundle CPU-only PyTorch, so they run
+  on CPU even on GPU machines. Pip installs auto-detect a GPU when a CUDA PyTorch wheel is
+  installed. To build a CUDA-enabled executable from source, see
+  [Build a GPU-enabled desktop executable](docs/USER_GUIDE.md#build-a-gpu-enabled-desktop-executable).
 - **The desktop GUI needs a display** (Windows/macOS/X11/Wayland); use the CLIs on headless hosts.
 - **Keep `data/` on a local disk** — SQLite WAL + LanceDB dislike network / cloud-synced folders.
 - **VLC is optional**, used only for timestamped video playback from the GUI.
@@ -343,7 +346,15 @@ python -m multimodal_rag         # same GUI (from src/ or after an editable inst
 # optional PyInstaller build (run on the target OS: Windows or Linux, from the repository root):
 pip install -e ".[gui,build]" && python packaging/pyinstaller/build_gui.py
 python packaging/pyinstaller/build_gui.py --onefile   # single-file variant
+# GPU build (CUDA-enabled torch/torchvision; see requirements-gpu.txt):
+#   pip install -r requirements-gpu.txt
+#   pip install -r requirements.txt
+#   pip install -e ".[gui,build]"
+#   python packaging/pyinstaller/build_gui_gpu.py     # -> dist-gpu/
 ```
+
+Official release builds use CPU-only PyTorch. To build a CUDA-enabled desktop executable from
+source, see [Build a GPU-enabled desktop executable](docs/USER_GUIDE.md#build-a-gpu-enabled-desktop-executable).
 
 > Automatic ingestion requires `mrag-ingest run` (or the Docker `app` service) to be running.
 > Files must be dropped in `data/inbox/`; with no loop active, use `scan`/`add`.

@@ -3,12 +3,15 @@
 # Build (run from the repository root, on the target OS):
 #   python packaging/pyinstaller/build_gui.py            # portable folder (onedir)
 #   python packaging/pyinstaller/build_gui.py --onefile  # single executable (onefile)
+#   python packaging/pyinstaller/build_gui_gpu.py        # CUDA build -> dist-gpu/
 #   # or raw:
 #   pip install -e ".[gui,build]" && pyinstaller --clean packaging/pyinstaller/mrag-gui.spec
 # Output (onedir): dist/MultiModalRAG/MultiModalRAG.exe  (Windows)
 #                  dist/MultiModalRAG/MultiModalRAG      (Linux)
 # Output (onefile, set MRAG_ONEFILE=1): dist/MultiModalRAG.exe  (Windows)
 #                                        dist/MultiModalRAG      (Linux)
+# GPU builds use CUDA-enabled torch/torchvision (requirements-gpu.txt); PyInstaller's
+# torch hook collects the CUDA runtime libraries automatically.
 # Note: PyInstaller does NOT cross-compile - build on each target OS.
 
 import glob  # noqa: E402

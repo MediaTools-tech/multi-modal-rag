@@ -1,0 +1,19 @@
+# CUDA-enabled PyTorch for building a GPU-capable PyInstaller desktop app.
+#
+# Install this BEFORE requirements.txt so the base requirements reuse these
+# wheels instead of replacing them:
+#   pip install -r requirements-gpu.txt
+#   pip install -r requirements.txt
+#   pip install -e ".[gui,build]"
+#   python packaging/pyinstaller/build_gui_gpu.py [--onefile]
+#
+# The index below targets CUDA 12.8. Replace `cu128` with the CUDA wheel index
+# matching the target NVIDIA driver (for example cu130, cu132, or cu134); see
+# https://pytorch.org/get-started/locally/. Verify the wheel before building:
+#   python -c "import torch; print(torch.__version__, torch.version.cuda)"
+#
+# CUDA wheels are large. A PyInstaller bundle containing CUDA can exceed
+# GitHub's 2 GiB per-release-asset limit; build locally or split/host it separately.
+--index-url https://download.pytorch.org/whl/cu128
+torch
+torchvision

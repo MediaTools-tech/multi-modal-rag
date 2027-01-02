@@ -38,7 +38,7 @@ reranker = ["sentence-transformers>=2.0"]
 audio = ["faster-whisper>=1.0", "av>=11,<19"]
 video = ["opencv-python-headless>=4.10", "numpy>=1.26"]
 gui = ["PySide6-Essentials>=6.7"]
-build = ["pyinstaller>=6.0"]
+build = ["pyinstaller>=6.0", "torchvision"]
 all = [
     "lancedb>=0.15",
     "pyarrow>=17.0",

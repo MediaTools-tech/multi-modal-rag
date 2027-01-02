@@ -673,8 +673,7 @@ Notes:
 #### Build a Windows `.exe` or Linux binary (optional)
 From the repository root on the target OS:
 ```bash
-pip install -e ".[gui,build]"     # installs PySide6 + PyInstaller
-pip install torchvision           # bundled by mrag-gui.spec with the local ML stack
+pip install -e ".[gui,build]"     # installs PySide6 + PyInstaller + torchvision
 python packaging/pyinstaller/build_gui.py            # portable folder (onedir)
 python packaging/pyinstaller/build_gui.py --onefile  # single-file build (onefile)
 # portable -> dist/MultiModalRAG/MultiModalRAG.exe (Windows) / dist/MultiModalRAG/MultiModalRAG (Linux)
@@ -699,6 +698,44 @@ portable and single-file variants for Windows and Linux and publishes:
 
 The portable folder is recommended for faster startup; onefile extracts on every launch. The
 workflow calls `build_gui.py --onefile` (equivalent to `MRAG_ONEFILE=1` with raw PyInstaller).
+The workflow and published releases install **CPU-only PyTorch**, so official desktop assets run
+local models on the CPU even on machines with a GPU. A local `build_gui.py` bundles whichever
+torch is installed in the active venv; use the GPU build flow below for a CUDA-capable binary.
+
+#### Build a GPU-enabled desktop executable
+
+GPU support is a local source build (the published CI assets are CPU-only to stay under GitHub's
+2 GiB per-asset limit). PyInstaller bundles CUDA libraries automatically once CUDA-enabled
+torch/torchvision are installed.
+
+1. In the target OS environment (on WSL2, keep the venv off `/mnt/e`), install CUDA wheels
+   **before** the normal requirements so the base requirements reuse them:
+   ```bash
+   pip install -r requirements-gpu.txt   # defaults to PyTorch cu128 wheels
+   pip install -r requirements.txt
+   pip install -e ".[gui,build]"
+   python -c "import torch; print(torch.__version__, torch.version.cuda)"
+   ```
+   `requirements-gpu.txt` uses `--index-url https://download.pytorch.org/whl/cu128`. Edit the
+   `cu128` suffix to match the target machine's NVIDIA driver (for example `cu130`, `cu132`, or
+   `cu134`; see <https://pytorch.org/get-started/locally/>). `torch.version.cuda` must **not** be
+   `None`, otherwise you installed a CPU-only wheel.
+2. Build from the repository root:
+   ```bash
+   python packaging/pyinstaller/build_gui_gpu.py            # portable -> dist-gpu/MultiModalRAG/
+   python packaging/pyinstaller/build_gui_gpu.py --onefile  # onefile  -> dist-gpu/MultiModalRAG[.exe]
+   ```
+   This is the same as `build_gui.py --gpu`; it refuses CPU-only torch, writes to `dist-gpu/`
+   (leaving CPU builds in `dist/`), and seeds `.env`/`.env.example` the same way as CPU builds.
+   If the build host has the CUDA wheel but no usable GPU/driver, it warns but can still build
+   for another target machine.
+3. On the target machine, local embeddings/rerankers/Whisper automatically use CUDA when
+   `torch.cuda.is_available()` succeeds; without a supported GPU/driver they fall back to CPU.
+   `HARDWARE_DEVICE=CPU` or `WHISPER_DEVICE=cpu` can force CPU explicitly.
+
+CUDA bundles are large (the Linux CUDA bundle was ~5 GB, well over GitHub's 2 GiB release-asset
+limit), so distribute GPU builds locally, split the archive, or host them outside GitHub
+Releases. CPU-only releases remain the recommended default.
 
 On Windows both builds embed product/version metadata (`mrag_gui_version.txt`) and keep UPX off
 — both reduce antivirus false positives; the portable build also uses folder mode. PyInstaller
@@ -781,7 +818,8 @@ docker compose -f docker/multi-modal-rag/docker-compose.yml --env-file .env \
 pip installs work for LanceDB mode.
 
 **Do I need a GPU?** No. Everything is CPU-first. A GPU only speeds up optional local models
-(sentence-transformers, faster-whisper).
+(sentence-transformers, faster-whisper). The packaged desktop builds include CPU-only PyTorch;
+pip installs can use a GPU when available.
 
 **Which embedder should I use?** Start with `LOCAL` and `BAAI/bge-small-en-v1.5` (384-dim): it
 needs no key, runs on CPU, and is fast enough for most personal corpora. Use Google embeddings if
